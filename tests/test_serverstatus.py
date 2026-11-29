@@ -21,7 +21,8 @@ def test_publish_puts_status_query_in_manifest_and_sync_saves_it(do_publish, pub
     from .test_sync import syncer
 
     cfg_file = tmp_path / "publish.toml"
-    cfg_file.write_text(f'source = "{gale_profile}"\ndest = "/tmp/x"\n'
+    cfg_file.write_text(f"source = '{gale_profile}'"
+                        f'\ndest = "/tmp/x"\n'
                         '[launcher]\nstatus_query = "valheim.example.com:2457"\nserver_name = "Pridelands"\n')
     cfg = publisher.load_config(cfg_file)
     assert cfg.launcher_server == {"query": "valheim.example.com:2457", "name": "Pridelands"}
