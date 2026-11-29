@@ -51,6 +51,9 @@ class Manifest:
     objects: str = "objects/"
     generated: str = ""
     schema: int = SCHEMA_VERSION
+    # Optional: where the launcher can ask the game server for its status, e.g.
+    # {"name": "Pridelands", "query": "valheim.example.com:2457"}. Older launchers ignore it.
+    server: dict = field(default_factory=dict)
 
     @property
     def total_size(self) -> int:
@@ -74,6 +77,7 @@ class Manifest:
             "objects": self.objects,
             "keep": list(self.keep),
             "mirror": list(self.mirror),
+            **({"server": dict(self.server)} if self.server else {}),
             "files": [asdict(f) for f in self.files],
         }
 
@@ -133,7 +137,12 @@ class Manifest:
         objects = data.get("objects", "objects/")
         if not isinstance(objects, str):
             raise ManifestError("objects must be a string")
+        server = data.get("server", {})
+        if not isinstance(server, dict):
+            server = {}
+        server = {k: str(v) for k, v in server.items() if k in ("name", "query") and isinstance(v, (str, int))}
         return cls(
+            server=server,
             name=str(data.get("name", "")),
             version=str(data.get("version", "")),
             files=entries,

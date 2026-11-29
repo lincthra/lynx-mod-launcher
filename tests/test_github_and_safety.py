@@ -166,3 +166,39 @@ def test_empty_files_are_not_uploaded_but_still_installed(fake_gh, gale_profile,
     assert (profile / "BepInEx/config/alias.yaml").read_bytes() == b""
     assert (profile / "BepInEx/plugins/Odinrealm-OdinRealmFishing/.gitkeep").exists()
     assert sync(profile, publisher.github_manifest_url("lynx/modpack")).updated == 0
+
+
+def test_github_500s_are_retried_and_half_assets_replaced(fake_gh, gale_profile, tmp_path, monkeypatch):
+    """GitHub's upload endpoint sometimes answers HTTP 500 (seen on a 240 MB DLL) and can leave a
+    broken asset behind. The publish should retry, replace the broken asset, and still finish."""
+    monkeypatch.setattr(publisher.GitHub, "RETRY_WAITS", (0, 0, 0))
+    (fake_gh / "upload_failures_left").write_text("3")  # the batch fails, then the first file twice
+    cfg = PublishConfig(source=gale_profile, dest="github:lynx/modpack")
+    m = publish(cfg, **quiet)
+    rel = fake_gh / "lynx/modpack/releases/download"
+    for e in m.files:
+        if e.size:
+            assert (rel / f"objects-{e.sha256[0]}" / e.sha256).read_bytes() != b"half"
+    r = sync(tmp_path / "client", publisher.github_manifest_url("lynx/modpack"))
+    assert r.ok and r.updated == len(m.files)
+
+
+def test_github_gives_up_cleanly_when_github_keeps_failing(fake_gh, gale_profile, monkeypatch):
+    monkeypatch.setattr(publisher.GitHub, "RETRY_WAITS", (0, 0, 0))
+    (fake_gh / "upload_failures_left").write_text("99")
+    cfg = PublishConfig(source=gale_profile, dest="github:lynx/modpack")
+    with pytest.raises(publisher.PublishError, match="kept refusing"):
+        publish(cfg, **quiet)
+    assert not (fake_gh / "lynx/modpack/releases/download/manifest/manifest.json").exists()
+
+
+def test_broken_asset_left_by_an_earlier_failed_publish_is_replaced(fake_gh, gale_profile, tmp_path):
+    cfg = PublishConfig(source=gale_profile, dest="github:lynx/modpack")
+    m = publish(cfg, **quiet)
+    rel = fake_gh / "lynx/modpack/releases/download"
+    victim = next(e for e in m.files if e.size > 4)
+    (rel / f"objects-{victim.sha256[0]}" / victim.sha256).write_bytes(b"half")  # what a 500 can leave
+    publish(cfg, **quiet)
+    assert (rel / f"objects-{victim.sha256[0]}" / victim.sha256).stat().st_size == victim.size
+    r = sync(tmp_path / "client", publisher.github_manifest_url("lynx/modpack"))
+    assert r.ok

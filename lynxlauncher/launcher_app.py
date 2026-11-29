@@ -200,6 +200,11 @@ def _cli_progress(p: Progress) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else argv
+    if args_in[:1] == ["--lynx-publish"]:  # the frozen exe doubling as lynx-publish (Server tools)
+        from . import publisher
+
+        return publisher.main(args_in[1:])
     ap = argparse.ArgumentParser(prog="LynxModLauncher", description=f"{APP_NAME} {__version__}")
     ap.add_argument("--manifest-url", help="override the built-in manifest URL")
     ap.add_argument("--game-dir", type=Path, help="Valheim folder (skips Steam detection)")

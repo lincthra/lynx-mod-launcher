@@ -1,3 +1,4 @@
+import shutil
 import json
 
 import pytest
@@ -240,3 +241,33 @@ def test_old_installed_list_format_still_works(do_publish, server, gale_profile,
     assert isinstance(json.loads(state.read_text()), dict)
     write(profile, "BepInEx/config/some.mod.cfg", "re-saved\n")
     assert syncer(profile).run(server).updated == 0  # ...then left alone
+
+
+def test_patcher_packages_sync_update_and_remove(do_publish, server, gale_profile, profile):
+    """Patcher-only packages (SAFADOS-BootFixes, from Hexium) and LMF's preloader live in
+    BepInEx/patchers/<Owner-Name>/ in Gale's profile and must reach friends like plugins do."""
+    write(gale_profile, "BepInEx/patchers/SAFADOS-BootFixes/BootFixes.dll", b"bootfixes 1")
+    write(gale_profile, "BepInEx/patchers/SAFADOS-BootFixes/manifest.json", '{"version_number":"1.0.0"}')
+    write(gale_profile, "BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll", b"preloader 1")
+    m = do_publish()
+    assert {"BepInEx/patchers/SAFADOS-BootFixes/BootFixes.dll",
+            "BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll"} <= {e.path for e in m.files}
+
+    assert syncer(profile).run(server).ok
+    got = files_of(profile)
+    assert got["BepInEx/patchers/SAFADOS-BootFixes/BootFixes.dll"] == b"bootfixes 1"
+    assert got["BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll"] == b"preloader 1"
+
+    # an update to the patcher reaches the client
+    write(gale_profile, "BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll", b"preloader 2")
+    do_publish()
+    r = syncer(profile).run(server)
+    assert r.ok and r.updated == 1
+    assert files_of(profile)["BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll"] == b"preloader 2"
+
+    # removing the package in Gale removes its folder on the client, and nothing else
+    shutil.rmtree(gale_profile / "BepInEx/patchers/SAFADOS-BootFixes")
+    do_publish()
+    assert syncer(profile).run(server).ok
+    assert not (profile / "BepInEx/patchers/SAFADOS-BootFixes").exists()
+    assert (profile / "BepInEx/patchers/LynxInc-LynxModFixes/LynxModFixes.Preloader.dll").is_file()

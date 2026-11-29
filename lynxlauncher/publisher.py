@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -116,6 +117,9 @@ class PublishConfig:
     allow_secrets: list[str] = field(default_factory=list)
     rsync_args: list[str] = field(default_factory=list)
     server: ServerConfig = field(default_factory=ServerConfig)
+    # [launcher]: what friends' launchers show. status_query = "host:port" of the game server's
+    # Steam query port (game port + 1), as reachable from the internet.
+    launcher_server: dict = field(default_factory=dict)
 
 
 class PublishError(RuntimeError):
@@ -200,7 +204,23 @@ def load_config(path: Path, profile: str | None = None) -> PublishConfig:
         allow_secrets=_str_list(data, "allow_secrets"),
         rsync_args=_str_list(data, "rsync_args"),
         server=server,
+        launcher_server=_launcher_server(data.get("launcher", {})),
     )
+
+
+def _launcher_server(d) -> dict:
+    if not isinstance(d, dict):
+        raise PublishError("[launcher] must be a table")
+    out = {}
+    q = str(d.get("status_query", "")).strip()
+    if q:
+        host, _, port = q.rpartition(":")
+        if not host or not port.isdigit():
+            raise PublishError(f"[launcher] status_query must look like host:port, not {q!r}")
+        out["query"] = q
+    if d.get("server_name"):
+        out["name"] = str(d["server_name"])
+    return out
 
 
 def github_repo(dest: str) -> str | None:
@@ -342,13 +362,41 @@ class GitHub:
                     raise PublishError(f"{e}\n(The repo needs at least one commit, e.g. a README, before releases can be created.)") from None
 
     def assets(self, tag: str) -> set[str]:
-        data = json.loads(self.run("release", "view", tag, "--json", "assets", capture=True) or "{}")
-        return {a["name"] for a in data.get("assets", [])}
+        return set(self.asset_sizes(tag))
 
-    def upload(self, tag: str, files: list[Path], clobber: bool = False) -> None:
+    def asset_sizes(self, tag: str) -> dict[str, int | None]:
+        data = json.loads(self.run("release", "view", tag, "--json", "assets", capture=True) or "{}")
+        return {a["name"]: a.get("size") for a in data.get("assets", [])}
+
+    RETRY_WAITS = (5, 20, 60)  # seconds between attempts at one file
+
+    def upload(self, tag: str, files: list[Path], clobber: bool = False, sleep=time.sleep) -> None:
+        """Uploads in batches of 50. GitHub's upload endpoint sometimes answers 500/502 on big
+        files; then that batch is redone one file at a time, retrying each a few times. Retries
+        use --clobber, which clears a half-finished asset GitHub may have left behind (objects are
+        named by their hash, so replacing one with the same name is always the same content)."""
         for i in range(0, len(files), 50):
-            chunk = [str(f) for f in files[i:i + 50]]
-            self.run("release", "upload", tag, *chunk, *(["--clobber"] if clobber else []))
+            chunk = files[i:i + 50]
+            try:
+                self.run("release", "upload", tag, *map(str, chunk), *(["--clobber"] if clobber else []))
+                continue
+            except PublishError as e:
+                self.out(f"  upload hiccup ({e}); retrying one file at a time")
+            have = self.asset_sizes(tag)
+            for f in chunk:
+                if not clobber and have.get(f.name) == f.stat().st_size:
+                    continue  # this one made it, complete, before the batch failed
+                for attempt, wait in enumerate((0, *self.RETRY_WAITS)):
+                    if wait:
+                        self.out(f"    {f.name[:12]}…: retrying in {wait}s")
+                        sleep(wait)
+                    try:
+                        self.run("release", "upload", tag, str(f), "--clobber")
+                        break
+                    except PublishError as e:
+                        if attempt == len(self.RETRY_WAITS):
+                            raise PublishError(f"{e}\nGitHub kept refusing this file. Nothing was published; "
+                                               "run the publish again later (finished uploads are kept).") from None
 
     def delete_asset(self, tag: str, name: str) -> None:
         self.run("release", "delete-asset", tag, name, "--yes")
@@ -368,15 +416,22 @@ def _publish_github(repo: str, manifest: Manifest, sources: dict[str, Path], pru
         stage = Path(td)
         for tag in GH_TAGS:
             wanted = by_tag.get(tag, {})
-            have = gh.assets(tag)
-            missing = sorted(set(wanted) - have)
-            if missing:
+            sizes = gh.asset_sizes(tag)
+            have = set(sizes)
+            size_of = {e.sha256: e.size for e in manifest.files}
+            missing = sorted(sha for sha in wanted if sha not in sizes)
+            # a failed upload can leave a broken asset under the right name: replace those too
+            broken = sorted(sha for sha in wanted if sizes.get(sha) not in (None, size_of[sha]))
+            for files_shas, clobber in ((missing, False), (broken, True)):
+                if not files_shas:
+                    continue
                 files = []
-                for sha in missing:
+                for sha in files_shas:
                     _copy_verified(wanted[sha], stage / sha, sha)
                     files.append(stage / sha)
-                out(f"  {tag}: uploading {len(files)} file(s)")
-                gh.upload(tag, files)
+                what = "replacing incomplete" if clobber else "uploading"
+                out(f"  {tag}: {what} {len(files)} file(s)")
+                gh.upload(tag, files, clobber=clobber)
                 new += len(files)
                 for f in files:
                     f.unlink()
@@ -544,6 +599,7 @@ def publish(
         check_dest(cfg.server.dest)
     try:
         manifest, sources = build_manifest(cfg.source, cfg.name, exclude, cfg.keep, generated, objects)
+        manifest.server = dict(cfg.launcher_server)
     except ManifestError as e:
         raise PublishError(str(e)) from e
     secrets = check_secrets(manifest, cfg.allow_secrets)
@@ -645,6 +701,8 @@ def main(argv: list[str] | None = None) -> int:
     rg.add_argument("--no-restart", action="store_true", help="don't offer to restart the server afterwards")
     rg.add_argument("--restart-status", action="store_true", help="show whether a restart is waiting")
     rg.add_argument("--restart-cancel", action="store_true", help="cancel a waiting restart")
+    rg.add_argument("--restart-now", action="store_true", help="restart the server right away, even with people on")
+    rg.add_argument("--set-admin-pin", action="store_true", help="set a PIN for the launcher's Server tools window (empty removes it)")
     rg.add_argument("--restart-wait", action="store_true", help=argparse.SUPPRESS)  # the background job itself
     args = ap.parse_args(argv)
     log = PublishLog()
@@ -657,6 +715,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.restart_cancel:
         print("Cancelled the waiting restart." if restarter.cancel() else "No restart is waiting.")
+        return 0
+    if args.set_admin_pin:
+        import getpass
+
+        pin = getpass.getpass("New PIN for Server tools (empty = no PIN): ")
+        if not pin:
+            restarter.pin_path().unlink(missing_ok=True)
+            print("PIN removed; Server tools opens without one.")
+            return 0
+        if getpass.getpass("Again: ") != pin:
+            print("Those didn't match; nothing changed.")
+            return 1
+        restarter.set_pin(pin)
+        print(f"PIN saved (hashed) in {restarter.pin_path()}")
         return 0
 
     def run(dry: bool) -> int:
@@ -700,6 +772,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config_path = (args.config or default_config_path()).resolve()
         cfg = load_config(config_path, args.profile)
+        if args.restart_now:
+            if cfg.server.restart is None:
+                raise PublishError("--restart-now needs a [server.restart] section in your settings")
+            try:
+                before = restarter.restart_now(cfg.server.restart)
+            except restarter.RestartError as e:
+                raise PublishError(str(e)) from None
+            log(f"Server was: {before}")
+            log("Restart sent to Pelican.")
+            log.close()
+            return 0
         if args.restart_wait:
             log.close()
             log.path.unlink(missing_ok=True)  # the job writes its own log

@@ -254,6 +254,14 @@ class Syncer:
             return {self._key(p): "" for p in data if isinstance(p, str)}
         return {}
 
+    def _save_server_info(self, manifest: Manifest) -> None:
+        """Remember where the game server can be asked for its status, for offline starts too."""
+        try:
+            self.state.mkdir(parents=True, exist_ok=True)
+            (self.state / "server.json").write_text(json.dumps(manifest.server), "utf-8")
+        except OSError as e:
+            log.debug("couldn't save server info: %s", e)
+
     def _save_installed(self, manifest: Manifest) -> None:
         self.state.mkdir(parents=True, exist_ok=True)
         tmp = self.installed_path.with_name(self.installed_path.name + TMP_SUFFIX)
@@ -447,6 +455,7 @@ class Syncer:
 
         self.profile.mkdir(parents=True, exist_ok=True)
         self.state.mkdir(parents=True, exist_ok=True)
+        self._save_server_info(manifest)
         plan = self.plan(manifest, progress)
         log.info(
             "manifest %s: %d files, %d up to date, %d to download (%s), %d to delete, %d kept",

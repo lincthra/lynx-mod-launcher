@@ -25,9 +25,16 @@ elif args[:2] == ["release", "create"]:
     (base / args[2]).mkdir(parents=True, exist_ok=True)
 elif args[:2] == ["release", "view"]:
     d = base / args[2]
-    print(json.dumps({"assets": [{"name": p.name} for p in d.iterdir()]}))
+    print(json.dumps({"assets": [{"name": p.name, "size": p.stat().st_size} for p in d.iterdir()]}))
 elif args[:2] == ["release", "upload"]:
     tag = args[2]
+    fails = root / "upload_failures_left"
+    if fails.exists() and int(fails.read_text() or 0) > 0:  # simulate GitHub's flaky 500s
+        fails.write_text(str(int(fails.read_text()) - 1))
+        first = next(a for a in args[3:] if a != "--clobber")
+        (base / tag / Path(first).name).write_bytes(b"half")  # GitHub may leave a broken asset
+        print("HTTP 500 (https://uploads.github.com/...)", file=sys.stderr)
+        sys.exit(1)
     clobber = "--clobber" in args
     for f in (a for a in args[3:] if a != "--clobber"):
         dst = base / tag / Path(f).name

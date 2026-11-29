@@ -60,6 +60,9 @@ def apply_theme(root: tk.Tk) -> None:
     s.configure("TLabel", background=BG, foreground=FG)
     s.configure("Muted.TLabel", foreground=MUTED)
     s.configure("Link.TLabel", foreground=GREEN_HI)
+    s.configure("Vertical.TScrollbar", background=BTN, troughcolor=TROUGH, bordercolor=BORDER,
+                arrowcolor=FG, lightcolor=BTN, darkcolor=BTN, gripcount=0)
+    s.map("Vertical.TScrollbar", background=[("active", BTN_HI)])
     s.configure("TButton", background=BTN, foreground=FG, bordercolor=BORDER, lightcolor=BTN, darkcolor=BTN,
                 padding=(14, 6), relief="flat")
     s.map("TButton", background=[("disabled", BG), ("pressed", BTN_HI), ("active", BTN_HI)],
@@ -184,8 +187,13 @@ class LauncherWindow:
         ttk.Label(frm, textvariable=self.detail, style="Muted.TLabel", wraplength=420, justify="left").grid(
             row=3, column=0, columnspan=3, sticky="w", pady=(4, 12))
 
-        self.logs_btn = ttk.Button(frm, text="Open logs", command=self.open_logs)
-        self.logs_btn.grid(row=4, column=0, sticky="w")
+        left = ttk.Frame(frm)
+        left.grid(row=4, column=0, sticky="w")
+        self.logs_btn = ttk.Button(left, text="Open logs", command=self.open_logs)
+        self.logs_btn.grid(row=0, column=0, sticky="w")
+        self.is_publisher = publisher_config_path().is_file()
+        if self.is_publisher:  # Michael's PC only: publish / server update / restarts
+            ttk.Button(left, text="Server tools", command=self.open_server_tools).grid(row=0, column=1, padx=(8, 0))
         self.retry_btn = ttk.Button(frm, text="Check again", command=self.start_sync, state="disabled")
         self.retry_btn.grid(row=4, column=1, sticky="e", padx=8)
         self.launch_btn = ttk.Button(frm, text="Launch", style="Accent.TButton", command=self.on_launch, state="disabled")
@@ -196,9 +204,21 @@ class LauncherWindow:
         self.updates_text = tk.StringVar(value="")
         self.updates_lbl = ttk.Label(frm, textvariable=self.updates_text, style="Link.TLabel",
                                      wraplength=420, justify="left", cursor="hand2")
-        self.updates_lbl.grid(row=5, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.updates_lbl.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.updates_lbl.grid_remove()
         self.updates_lbl.bind("<Button-1>", lambda _e: self.show_mod_updates())
+        # Game server status (hidden until we know where the server is).
+        self.srv_row = ttk.Frame(frm)
+        self.srv_row.grid(row=5, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        self.srv_dot = tk.Label(self.srv_row, text="●", bg=BG, fg=MUTED, font=("TkDefaultFont", 12))
+        self.srv_dot.grid(row=0, column=0)
+        self.srv_text = tk.StringVar(value="")
+        ttk.Label(self.srv_row, textvariable=self.srv_text).grid(row=0, column=1, padx=(4, 0))
+        self.srv_row.grid_remove()
+        self.srv_status = None
+        self.srv_fast_until = 0.0  # poll faster for a while after a restart
+        self.srv_queue: queue.Queue = queue.Queue()
+        self.tools = None
         self.root.bind("<Return>", lambda _e: self.on_launch() if str(self.launch_btn["state"]) == "normal" else None)
 
     # -- sync in a background thread --------------------------------------
@@ -336,6 +356,59 @@ class LauncherWindow:
         lines = "\n".join(u.line() for u in self.mod_updates)
         messagebox.showinfo(APP_NAME, f"Newer versions are out:\n\n{lines}\n\n"
                                       "Update them in Gale, then publish as usual.", parent=self.root)
+
+    # -- game server status ------------------------------------------------------
+
+    def server_status_tick(self) -> None:
+        """Ask the game server how it's doing every 20 s (5 s for 10 min after a restart)."""
+        from . import serverstatus
+
+        target = serverstatus.find_target(self.core.profile_dir, publisher_config_path())
+        if target:
+            threading.Thread(target=lambda: self.srv_queue.put(serverstatus.probe(target)), daemon=True).start()
+            self.root.after(3500, lambda: self._drain_server_status(target))  # probe times out at 3 s
+        self._drain_server_status(target)
+        fast = time.monotonic() < self.srv_fast_until
+        self.root.after(5000 if fast else 20000, self.server_status_tick)
+
+    def _drain_server_status(self, target) -> None:
+        try:
+            while True:
+                self.srv_status = self.srv_queue.get_nowait()
+        except queue.Empty:
+            pass
+        if target is None:
+            self.srv_row.grid_remove()
+            return
+        if self.srv_status is None:
+            self.srv_text.set("Checking the server…")
+            self.srv_dot.configure(fg=MUTED)
+        else:
+            st = self.srv_status
+            self.srv_text.set(st.text(target.name or "Server"))
+            self.srv_dot.configure(fg=GREEN_HI if st.online else "#d9534f")
+        self.srv_row.grid()
+        if self.tools is not None:
+            self.tools.show_status(self.srv_text.get())
+
+    def server_restarted(self) -> None:
+        self.srv_fast_until = time.monotonic() + 600
+
+    def open_server_tools(self) -> None:
+        if self.tools is not None and self.tools.alive():
+            self.tools.top.lift()
+            return
+        from . import restarter
+        from tkinter import simpledialog
+
+        if restarter.pin_required():
+            pin = simpledialog.askstring(APP_NAME, "Server tools PIN:", show="*", parent=self.root)
+            if pin is None:
+                return
+            if not restarter.check_pin(pin):
+                messagebox.showerror(APP_NAME, "That PIN isn't right.", parent=self.root)
+                return
+        self.tools = ServerTools(self)
 
     # -- launch --------------------------------------------------------------
 
@@ -495,9 +568,150 @@ class LauncherWindow:
         self.root.minsize(w, h)  # placement is left to the window manager (right monitor)
         self.root.after(250, self.start_sync)
         self.root.after(1500, self.start_mod_update_check)
+        self.root.after(800, self.server_status_tick)
         self.root.after(80, self.poll)
         self.root.mainloop()
         return 0
+
+
+class ServerTools:
+    """Michael's control panel: runs lynx-publish as a child process and shows its output."""
+
+    ACTIONS = [
+        ("Modpack", [
+            ("Check publish", ["--no-server", "--dry-run"], None),
+            ("Publish", ["--no-server"], "Publish the modpack to friends now?"),
+            ("Mod updates", ["--check-updates"], None),
+        ]),
+        ("Server mods", [
+            ("Check server update", ["--server-only", "--dry-run"], None),
+            ("Update server", ["--server-only", "--no-restart"], "Copy the changed mods to the server now?"),
+        ]),
+        ("Restart", [
+            ("When empty", ["--restart-when-empty"], None),
+            ("Now", ["--restart-now"], "restart-now"),
+            ("Status", ["--restart-status"], None),
+            ("Cancel", ["--restart-cancel"], None),
+        ]),
+    ]
+
+    def __init__(self, win: "LauncherWindow"):
+        self.win = win
+        self.top = tk.Toplevel(win.root)
+        self.top.title(f"{APP_NAME} — Server tools")
+        self.top.configure(bg=BG)
+        self.top.protocol("WM_DELETE_WINDOW", self.close)
+        frm = ttk.Frame(self.top, padding=14)
+        frm.grid(sticky="nsew")
+        self.top.columnconfigure(0, weight=1)
+        self.top.rowconfigure(0, weight=1)
+        self.status = tk.StringVar(value=win.srv_text.get() or "Server status: checking…")
+        ttk.Label(frm, textvariable=self.status, font=("TkDefaultFont", 11, "bold")).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        self.buttons: list[ttk.Button] = []
+        for r, (group, actions) in enumerate(self.ACTIONS, start=1):
+            ttk.Label(frm, text=group, style="Muted.TLabel").grid(row=r, column=0, sticky="w", padx=(0, 10), pady=3)
+            row = ttk.Frame(frm)
+            row.grid(row=r, column=1, sticky="w", pady=3)
+            for i, (label, args, confirm) in enumerate(actions):
+                b = ttk.Button(row, text=label, command=lambda a=args, c=confirm, l=label: self.run(l, a, c))
+                b.grid(row=0, column=i, padx=(0, 6))
+                self.buttons.append(b)
+        self.out = tk.Text(frm, width=96, height=22, bg="#0e1114", fg=FG, insertbackground=FG,
+                           relief="flat", wrap="none", font=("TkFixedFont", 9), highlightthickness=0, borderwidth=0)
+        self.out.grid(row=10, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        sb = ttk.Scrollbar(frm, orient="vertical", command=self.out.yview)
+        sb.grid(row=10, column=2, sticky="ns", pady=(12, 0))
+        self.out.configure(yscrollcommand=sb.set, state="disabled")
+        frm.columnconfigure(1, weight=1)
+        frm.rowconfigure(10, weight=1)
+        self.lines: queue.Queue = queue.Queue()
+        self.proc: subprocess.Popen | None = None
+        self.server_changed = False
+        self.top.update_idletasks()
+        center_over(self.top, self.top.winfo_reqwidth(), self.top.winfo_reqheight(), win.root)
+        self.top.after(100, self.drain)
+
+    def alive(self) -> bool:
+        try:
+            return bool(self.top.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def show_status(self, text: str) -> None:
+        if self.alive():
+            self.status.set(text)
+
+    def write(self, text: str) -> None:
+        self.out.configure(state="normal")
+        self.out.insert("end", text)
+        self.out.see("end")
+        self.out.configure(state="disabled")
+
+    def run(self, label: str, args: list[str], confirm: str | None) -> None:
+        if self.proc is not None:
+            return
+        if confirm == "restart-now":
+            st = self.win.srv_status
+            who = f"{st.players} player(s) are on and will be disconnected. " if st and st.online and st.players else ""
+            confirm = f"{who}Restart the server now?"
+        if confirm and not messagebox.askyesno(APP_NAME, confirm, parent=self.top):
+            return
+        from .restarter import child_env, publisher_cmd
+
+        cmd = publisher_cmd() + args
+        self.write(f"\n$ lynx-publish {' '.join(args)}\n")
+        for b in self.buttons:
+            b.state(["disabled"])
+        self.server_changed = False
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True, errors="replace",
+                                         env=child_env(), cwd=str(Path.home()))
+        except OSError as e:
+            self.write(f"Couldn't start lynx-publish: {e}\n")
+            self._finished(label, args, -1)
+            return
+
+        def pump(proc=self.proc):
+            for line in proc.stdout:
+                self.lines.put(("line", line))
+            self.lines.put(("done", (label, args, proc.wait())))
+
+        threading.Thread(target=pump, daemon=True).start()
+
+    def drain(self) -> None:
+        if not self.alive():
+            return
+        try:
+            while True:
+                kind, value = self.lines.get_nowait()
+                if kind == "line":
+                    self.write(value)
+                    if "Restart the Valheim server so it picks up" in value:
+                        self.server_changed = True
+                else:
+                    self._finished(*value)
+        except queue.Empty:
+            pass
+        self.top.after(100, self.drain)
+
+    def _finished(self, label: str, args: list[str], rc: int) -> None:
+        self.proc = None
+        for b in self.buttons:
+            b.state(["!disabled"])
+        self.write(f"[{label}: {'done' if rc == 0 else f'exit code {rc}'}]\n")
+        if rc == 0 and ("--restart-now" in args or "--restart-when-empty" in args):
+            self.win.server_restarted()
+        if rc == 0 and "--server-only" in args and "--dry-run" not in args and self.server_changed:
+            if messagebox.askyesno(APP_NAME, "The server's mods changed. Restart it once nobody's on?", parent=self.top):
+                self.run("When empty", ["--restart-when-empty"], None)
+
+    def close(self) -> None:
+        if self.proc is not None and not messagebox.askyesno(
+                APP_NAME, "Something is still running. Close this window anyway? (It keeps running.)", parent=self.top):
+            return
+        self.top.destroy()
 
 
 def publisher_config_path() -> Path:

@@ -137,6 +137,19 @@ offline server alone and gives up after 24 hours. `lynx-publish --restart-when-e
 any time; `--restart-status` and `--restart-cancel` check on it or call it off. The job runs on
 this PC, so it stops if the PC shuts down.
 
+### Server status and Server tools
+
+The launcher shows a status line under its buttons: green "online, N/10 players" or red
+"offline or starting up", checked every 20 seconds (every 5 for ten minutes after a restart).
+Friends' launchers ask the address in `[launcher] status_query`, which travels in the manifest;
+yours asks the LAN address from `[server.restart]`.
+
+On the PC with your publish.toml there's also a **Server tools** button: check/publish the
+modpack, check mod updates, check/update the server's mods, and restart (when empty, now,
+status, cancel), with the output shown in the window. It runs lynx-publish underneath, so
+everything also lands in the usual publish logs. To ask for a PIN before it opens:
+`lynx-publish --set-admin-pin` (enter nothing to remove it).
+
 ### Desktop shortcuts (Linux)
 
 `scripts/install-shortcuts.sh` adds **Publish Modpack** (`--no-server --confirm`) and

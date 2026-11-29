@@ -233,20 +233,79 @@ def current_job() -> dict | None:
     return job
 
 
+def publisher_cmd() -> list[str]:
+    """How to run lynx-publish as a child process, from a pipx install or the frozen launcher exe."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--lynx-publish"]
+    return [sys.executable, "-m", "lynxlauncher.publisher"]
+
+
+def child_env() -> dict:
+    env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"
+    if getattr(sys, "frozen", False):
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # the child unpacks its own copy
+    else:
+        pkg_parent = str(Path(__file__).resolve().parent.parent)  # pipx install or a source checkout
+        env["PYTHONPATH"] = pkg_parent + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return env
+
+
+def restart_now(cfg: RestartConfig) -> str:
+    """Restart right away, whoever is on. Returns the status line from just before."""
+    before = preflight(cfg)
+    Pelican(cfg.panel, cfg.server_id, cfg.api_key()).restart()
+    return before
+
+
+# -- optional PIN for the launcher's Server tools window --------------------------
+
+
+def pin_path() -> Path:
+    return config_dir() / "admin-pin"
+
+
+def set_pin(pin: str) -> None:
+    import hashlib
+    import secrets
+
+    salt = secrets.token_hex(8)
+    digest = hashlib.sha256((salt + pin).encode()).hexdigest()
+    path = pin_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{salt}:{digest}\n", "utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def pin_required() -> bool:
+    return pin_path().is_file()
+
+
+def check_pin(pin: str) -> bool:
+    import hashlib
+    import hmac
+
+    try:
+        salt, digest = pin_path().read_text("utf-8").strip().split(":", 1)
+    except (OSError, ValueError):
+        return True  # no PIN set
+    return hmac.compare_digest(hashlib.sha256((salt + pin).encode()).hexdigest(), digest)
+
+
 def start_background(config_file: Path, profile: str | None = None) -> int:
     """Start `lynx-publish --restart-wait` detached from this terminal. Returns its pid."""
     if current_job():
         raise RestartError("a restart is already waiting (lynx-publish --restart-status)")
     state_dir().mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "lynxlauncher.publisher", "--restart-wait", "-c", str(config_file)]
+    cmd = publisher_cmd() + ["--restart-wait", "-c", str(config_file)]
     if profile:
         cmd += ["-p", profile]
-    env = dict(os.environ)
-    pkg_parent = str(Path(__file__).resolve().parent.parent)  # works for pipx installs and a source checkout
-    env["PYTHONPATH"] = pkg_parent + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     logf = open(job_log_path(), "w", encoding="utf-8")
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
-                            start_new_session=True, close_fds=True, env=env, cwd=str(Path.home()))
+                            start_new_session=True, close_fds=True, env=child_env(), cwd=str(Path.home()))
     logf.close()
     job_path().write_text(json.dumps({"pid": proc.pid, "started": datetime.now().isoformat(timespec="seconds")}), "utf-8")
     return proc.pid

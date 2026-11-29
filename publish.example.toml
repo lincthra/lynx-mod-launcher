@@ -69,3 +69,10 @@ rsync_args = []                     # e.g. ["--chown=pelican:pelican"]
 #poll_minutes = 5
 #empty_checks = 2
 #give_up_hours = 24
+
+# Optional: the server status line in friends' launchers ("Pridelands: online, 2/10 players").
+# status_query is the game server's Steam query port (game port + 1) as friends reach it from
+# the internet; that UDP port must be forwarded. Your own launcher uses [server.restart] instead.
+#[launcher]
+#status_query = "valheim.example.com:2457"
+#server_name = "Pridelands"
