@@ -196,3 +196,31 @@ def test_pelican_client_against_fake_panel():
         srv.shutdown()
     assert seen == [("GET", "/api/client/servers/ca12ff25/resources", "Bearer ptlc_k"),
                     ("POST", "/api/client/servers/ca12ff25/power", {"signal": "restart"})]
+
+
+def test_pelican_uses_the_launchers_ssl_context(monkeypatch):
+    """The frozen Linux exe can't find the distro's CA store; Pelican calls must use the same
+    certifi-backed context as the rest of the launcher (seen as CERTIFICATE_VERIFY_FAILED)."""
+    from lynxlauncher import http, restarter
+
+    sentinel = object()
+    monkeypatch.setattr(http, "_ssl_context", lambda: sentinel)
+    seen = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b'{"attributes": {"current_state": "running"}}'
+
+    def fake_urlopen(req, timeout, context):
+        seen["ctx"] = context
+        return Resp()
+
+    monkeypatch.setattr(restarter.urllib.request, "urlopen", fake_urlopen)
+    assert restarter.Pelican("https://p", "x", "k").state() == "running"
+    assert seen["ctx"] is sentinel

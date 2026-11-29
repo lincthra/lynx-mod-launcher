@@ -109,6 +109,14 @@ def query_players(host: str, port: int, timeout: float = 5) -> tuple[int, int, s
     return p[2], p[3], strings[0]  # after the 2-byte app id: players, max players
 
 
+def _ssl_context() -> ssl.SSLContext:
+    # The frozen Linux launcher can't see the distro's CA store, so use the same context as
+    # the rest of the launcher (it adds the bundled certifi roots).
+    from .http import _ssl_context as ctx
+
+    return ctx()
+
+
 class Pelican:
     def __init__(self, panel: str, server_id: str, key: str, timeout: float = 20):
         self.base = f"{panel.rstrip('/')}/api/client/servers/{server_id}"
@@ -124,7 +132,7 @@ class Pelican:
                      "Content-Type": "application/json", "User-Agent": "lynx-mod-launcher"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=ssl.create_default_context()) as r:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=_ssl_context()) as r:
                 raw = r.read()
         except urllib.error.HTTPError as e:
             hint = " (check the API key)" if e.code in (401, 403) else " (check panel and server_id)" if e.code == 404 else ""
