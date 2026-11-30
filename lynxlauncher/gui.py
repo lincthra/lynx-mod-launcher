@@ -168,10 +168,10 @@ class LauncherWindow:
         if self._icon:
             self.root.iconphoto(True, self._icon)
         self._header_img = load_image("header.png")
-        # Not resizable(False, False): KDE/KWin then pins the window at its first size and ignores
-        # later resizes, which cut off the status/update lines. fit_window() instead sets the
-        # minimum and maximum size to exactly what the content needs, so it still can't be
-        # dragged bigger or smaller but grows and shrinks with the content.
+        # Fixed size: without this KDE shows a maximize button (drawn as a second, dead "X" when
+        # min and max size are equal). The window is laid out once at its full size, so it
+        # normally never needs to change; fit_window() handles the rare case it does.
+        self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         frm = ttk.Frame(self.root, padding=18)
@@ -580,20 +580,18 @@ class LauncherWindow:
         w = max(self.root.winfo_reqwidth(), getattr(self, "_min_w", 0))
         h = self.root.winfo_reqheight()
         self._min_w = w
-        # loosen first, so a window manager that clamps to the old hints lets the size change
-        self.root.minsize(1, 1)
-        self.root.maxsize(10000, 10000)
+        # KDE ignores resizes of a fixed-size window, so unlock it for the change, then lock again
+        self.root.resizable(True, True)
+        self.root.minsize(w, h)
         self.root.geometry(f"{w}x{h}")
         self.root.update_idletasks()
-        self.root.minsize(w, h)
-        self.root.maxsize(w, h)
+        self.root.resizable(False, False)
 
     def run(self) -> int:
         # Settle the window's full size before any work starts, and don't let it shrink.
         self.root.update_idletasks()
         w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         self.root.minsize(w, h)  # placement is left to the window manager (right monitor)
-        self.root.maxsize(w, h)
         self._min_w = w
         self.root.after(250, self.start_sync)
         self.root.after(1500, self.start_mod_update_check)
