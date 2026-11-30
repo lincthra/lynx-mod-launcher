@@ -695,6 +695,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--confirm", action="store_true", help="do a dry run first, then ask before doing it for real")
     ap.add_argument("--prune", action="store_true", help="delete objects no longer referenced (run when nobody is mid-update)")
     ap.add_argument("--check-updates", action="store_true", help="only list mods with newer versions on Thunderstore/Hexium")
+    ap.add_argument("--update-mods", action="store_true",
+                    help="update those mods in the Gale profile (Gale must be closed; --dry-run just lists them)")
     rg = ap.add_mutually_exclusive_group()
     rg.add_argument("--restart-when-empty", action="store_true",
                     help="restart the server once nobody is on (in the background; needs [server.restart])")
@@ -791,6 +793,23 @@ def main(argv: list[str] | None = None) -> int:
             if cfg.server.restart is None:
                 raise PublishError("--restart-when-empty needs a [server.restart] section in your settings")
             offer_restart(0)
+            print(f"Full log: {log.path}")
+            log.close()
+            return 0
+        if args.update_mods:
+            from .http import HttpFetcher
+            from .modinstall import ModInstallError, update_profile
+
+            fetcher = HttpFetcher(timeout=60)
+
+            def download(url: str, dest: Path) -> None:
+                with open(dest, "wb") as f:
+                    fetcher.download(url, f.write)
+
+            try:
+                update_profile(cfg.source, fetcher.get_bytes, download, log, dry_run=args.dry_run)
+            except ModInstallError as e:
+                raise PublishError(str(e)) from None
             print(f"Full log: {log.path}")
             log.close()
             return 0

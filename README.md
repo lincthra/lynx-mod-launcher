@@ -137,6 +137,17 @@ offline server alone and gives up after 24 hours. `lynx-publish --restart-when-e
 any time; `--restart-status` and `--restart-cancel` check on it or call it off. The job runs on
 this PC, so it stops if the PC shuts down.
 
+### Updating mods without opening Gale
+
+`lynx-publish --update-mods` (or Server tools → Mod updates → Update in Gale profile) updates
+every enabled mod that has a newer release on Thunderstore or Hexium, straight in the Gale
+profile, and records the new versions in Gale's database so Gale agrees next time it opens.
+`--dry-run` / Check only lists them. Gale must be closed. Files go where Gale would put them;
+config files are only added, never overwritten; disabled mods are skipped; an update that needs
+a mod you don't have is skipped and named (install that one in Gale). The replaced folders and a
+copy of Gale's database are kept in `~/.local/state/lynx-mod-launcher/mod-backups/` (last 5 runs).
+Then publish and update the server as usual.
+
 ### Server status and Server tools
 
 The launcher shows a status line under its buttons: green "online, N/10 players" or red

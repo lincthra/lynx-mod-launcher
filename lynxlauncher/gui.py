@@ -581,7 +581,11 @@ class ServerTools:
         ("Modpack", [
             ("Check publish", ["--no-server", "--dry-run"], None),
             ("Publish", ["--no-server"], "Publish the modpack to friends now?"),
-            ("Mod updates", ["--check-updates"], None),
+        ]),
+        ("Mod updates", [
+            ("Check", ["--update-mods", "--dry-run"], None),
+            ("Update in Gale profile", ["--update-mods"],
+             "Update these mods in your Gale profile now?\n\nGale must be closed. The old versions are backed up."),
         ]),
         ("Server mods", [
             ("Check server update", ["--server-only", "--dry-run"], None),
