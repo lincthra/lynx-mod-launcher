@@ -168,7 +168,10 @@ class LauncherWindow:
         if self._icon:
             self.root.iconphoto(True, self._icon)
         self._header_img = load_image("header.png")
-        self.root.resizable(False, False)
+        # Not resizable(False, False): KDE/KWin then pins the window at its first size and ignores
+        # later resizes, which cut off the status/update lines. fit_window() instead sets the
+        # minimum and maximum size to exactly what the content needs, so it still can't be
+        # dragged bigger or smaller but grows and shrinks with the content.
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         frm = ttk.Frame(self.root, padding=18)
@@ -199,22 +202,30 @@ class LauncherWindow:
         self.launch_btn = ttk.Button(frm, text="Launch", style="Accent.TButton", command=self.on_launch, state="disabled")
         self.launch_btn.grid(row=4, column=2, sticky="e")
         frm.columnconfigure(1, weight=1)
-        # Only on the publisher's PC: "N mod updates available in Gale" (hidden otherwise).
-        self.mod_updates: list = []
-        self.updates_text = tk.StringVar(value="")
-        self.updates_lbl = ttk.Label(frm, textvariable=self.updates_text, style="Link.TLabel",
-                                     wraplength=420, justify="left", cursor="hand2")
-        self.updates_lbl.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self.updates_lbl.grid_remove()
-        self.updates_lbl.bind("<Button-1>", lambda _e: self.show_mod_updates())
-        # Game server status (hidden until we know where the server is).
+        # One info row under the buttons: server status on the left, "⬆ N mod updates" on the
+        # right. It's laid out from the start (when there's anything to show), so the window
+        # never has to grow later; KDE won't resize a fixed-size window after it opens.
         self.srv_row = ttk.Frame(frm)
-        self.srv_row.grid(row=5, column=0, columnspan=3, sticky="w", pady=(14, 0))
+        self.srv_row.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(14, 0))
+        self.srv_row.columnconfigure(2, weight=1)
         self.srv_dot = tk.Label(self.srv_row, text="●", bg=BG, fg=MUTED, font=("TkDefaultFont", 12))
         self.srv_dot.grid(row=0, column=0)
         self.srv_text = tk.StringVar(value="")
         ttk.Label(self.srv_row, textvariable=self.srv_text).grid(row=0, column=1, padx=(4, 0))
-        self.srv_row.grid_remove()
+        self.updates_text = tk.StringVar(value="")
+        self.updates_lbl = ttk.Label(self.srv_row, textvariable=self.updates_text, style="Link.TLabel", cursor="hand2")
+        self.updates_lbl.grid(row=0, column=2, sticky="e")
+        self.updates_lbl.bind("<Button-1>", lambda _e: self.show_mod_updates())
+        self.mod_updates: list = []
+        from . import serverstatus
+
+        self.srv_target = serverstatus.find_target(core.profile_dir, publisher_config_path())
+        if self.srv_target:
+            self.srv_text.set("Checking the server…")
+        else:
+            self.srv_dot.grid_remove()
+            if not self.is_publisher:
+                self.srv_row.grid_remove()  # a friend with no status address: no row at all
         self.srv_status = None
         self.srv_fast_until = 0.0  # poll faster for a while after a restart
         self.srv_queue: queue.Queue = queue.Queue()
@@ -343,16 +354,12 @@ class LauncherWindow:
         threading.Thread(target=work, daemon=True).start()
 
     def _on_mod_updates(self, updates: list) -> None:
-        from .modupdates import summary
-
         self.mod_updates = updates
         if updates:
-            self.updates_text.set("⬆ " + summary(updates) + " (click for details)")
-            self.updates_lbl.grid()
-            self.fit_window()
+            noun = "update" if len(updates) == 1 else "updates"
+            self.updates_text.set(f"⬆ {len(updates)} mod {noun}")
         else:
-            self.updates_lbl.grid_remove()
-            self.fit_window()
+            self.updates_text.set("")
 
     def show_mod_updates(self) -> None:
         lines = "\n".join(u.line() for u in self.mod_updates)
@@ -380,10 +387,12 @@ class LauncherWindow:
         except queue.Empty:
             pass
         if target is None:
-            if self.srv_row.winfo_manager():
-                self.srv_row.grid_remove()
-                self.fit_window()
             return
+        if not self.srv_row.winfo_manager() or not self.srv_dot.winfo_manager():
+            # the address only became known after a sync (a friend's first launch)
+            self.srv_row.grid()
+            self.srv_dot.grid()
+            self.fit_window()
         if self.srv_status is None:
             self.srv_text.set("Checking the server…")
             self.srv_dot.configure(fg=MUTED)
@@ -391,9 +400,6 @@ class LauncherWindow:
             st = self.srv_status
             self.srv_text.set(st.text(target.name or "Server"))
             self.srv_dot.configure(fg=GREEN_HI if st.online else "#d9534f")
-        if not self.srv_row.winfo_manager():
-            self.srv_row.grid()
-            self.fit_window()
         if self.tools is not None:
             self.tools.show_status(self.srv_text.get())
 
@@ -574,15 +580,20 @@ class LauncherWindow:
         w = max(self.root.winfo_reqwidth(), getattr(self, "_min_w", 0))
         h = self.root.winfo_reqheight()
         self._min_w = w
+        # loosen first, so a window manager that clamps to the old hints lets the size change
+        self.root.minsize(1, 1)
+        self.root.maxsize(10000, 10000)
+        self.root.geometry(f"{w}x{h}")
+        self.root.update_idletasks()
         self.root.minsize(w, h)
         self.root.maxsize(w, h)
-        self.root.geometry(f"{w}x{h}")
 
     def run(self) -> int:
         # Settle the window's full size before any work starts, and don't let it shrink.
         self.root.update_idletasks()
         w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         self.root.minsize(w, h)  # placement is left to the window manager (right monitor)
+        self.root.maxsize(w, h)
         self._min_w = w
         self.root.after(250, self.start_sync)
         self.root.after(1500, self.start_mod_update_check)
