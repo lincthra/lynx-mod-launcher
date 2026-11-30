@@ -324,6 +324,15 @@ def stage_package(zip_path: Path, ident: str, stage: Path) -> list[str]:
 
 
 def gale_running(proc: Path = Path("/proc")) -> bool:
+    if proc.is_dir():  # Linux (or a test's fake /proc)
+        for d in proc.iterdir():
+            if d.name.isdigit():
+                try:
+                    if d.joinpath("comm").read_text().strip().lower() == "gale":
+                        return True
+                except OSError:
+                    pass
+        return False
     if os.name == "nt":
         import subprocess
 
@@ -332,17 +341,6 @@ def gale_running(proc: Path = Path("/proc")) -> bool:
         except OSError:
             return False
         return "gale.exe" in out.lower()
-    try:
-        entries = list(proc.iterdir())
-    except OSError:
-        return False
-    for d in entries:
-        if d.name.isdigit():
-            try:
-                if d.joinpath("comm").read_text().strip().lower() == "gale":
-                    return True
-            except OSError:
-                pass
     return False
 
 
