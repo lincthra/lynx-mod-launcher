@@ -349,8 +349,10 @@ class LauncherWindow:
         if updates:
             self.updates_text.set("⬆ " + summary(updates) + " (click for details)")
             self.updates_lbl.grid()
+            self.fit_window()
         else:
             self.updates_lbl.grid_remove()
+            self.fit_window()
 
     def show_mod_updates(self) -> None:
         lines = "\n".join(u.line() for u in self.mod_updates)
@@ -378,7 +380,9 @@ class LauncherWindow:
         except queue.Empty:
             pass
         if target is None:
-            self.srv_row.grid_remove()
+            if self.srv_row.winfo_manager():
+                self.srv_row.grid_remove()
+                self.fit_window()
             return
         if self.srv_status is None:
             self.srv_text.set("Checking the server…")
@@ -387,7 +391,9 @@ class LauncherWindow:
             st = self.srv_status
             self.srv_text.set(st.text(target.name or "Server"))
             self.srv_dot.configure(fg=GREEN_HI if st.online else "#d9534f")
-        self.srv_row.grid()
+        if not self.srv_row.winfo_manager():
+            self.srv_row.grid()
+            self.fit_window()
         if self.tools is not None:
             self.tools.show_status(self.srv_text.get())
 
@@ -561,11 +567,23 @@ class LauncherWindow:
             return
         self.root.destroy()
 
+    def fit_window(self) -> None:
+        """Grow/shrink the (non-resizable) window to fit rows that appear or disappear. Window
+        managers pin a non-resizable window's size, so set it explicitly (width never shrinks)."""
+        self.root.update_idletasks()
+        w = max(self.root.winfo_reqwidth(), getattr(self, "_min_w", 0))
+        h = self.root.winfo_reqheight()
+        self._min_w = w
+        self.root.minsize(w, h)
+        self.root.maxsize(w, h)
+        self.root.geometry(f"{w}x{h}")
+
     def run(self) -> int:
         # Settle the window's full size before any work starts, and don't let it shrink.
         self.root.update_idletasks()
         w, h = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         self.root.minsize(w, h)  # placement is left to the window manager (right monitor)
+        self._min_w = w
         self.root.after(250, self.start_sync)
         self.root.after(1500, self.start_mod_update_check)
         self.root.after(800, self.server_status_tick)
@@ -705,6 +723,8 @@ class ServerTools:
         for b in self.buttons:
             b.state(["!disabled"])
         self.write(f"[{label}: {'done' if rc == 0 else f'exit code {rc}'}]\n")
+        if rc == 0 and "--update-mods" in args and "--dry-run" not in args:
+            self.win.start_mod_update_check()  # clears the "updates available" line
         if rc == 0 and ("--restart-now" in args or "--restart-when-empty" in args):
             self.win.server_restarted()
         if rc == 0 and "--server-only" in args and "--dry-run" not in args and self.server_changed:
