@@ -67,6 +67,9 @@ def apply_theme(root: tk.Tk) -> None:
                 padding=(14, 6), relief="flat")
     s.map("TButton", background=[("disabled", BG), ("pressed", BTN_HI), ("active", BTN_HI)],
           foreground=[("disabled", "#59626a")], bordercolor=[("disabled", "#20262b")])
+    s.configure("TMenubutton", background=BTN, foreground=FG, bordercolor=BORDER, lightcolor=BTN, darkcolor=BTN,
+                arrowcolor=FG, padding=(14, 6))
+    s.map("TMenubutton", background=[("pressed", BTN_HI), ("active", BTN_HI)])
     s.configure("Accent.TButton", background=GREEN, foreground="#0c1a0a", bordercolor=GREEN,
                 lightcolor=GREEN, darkcolor=GREEN, font=("TkDefaultFont", 10, "bold"))
     s.map("Accent.TButton", background=[("disabled", "#243322"), ("pressed", "#3a9430"), ("active", GREEN_HI)],
@@ -192,7 +195,13 @@ class LauncherWindow:
 
         left = ttk.Frame(frm)
         left.grid(row=4, column=0, sticky="w")
-        self.logs_btn = ttk.Button(left, text="Open logs", command=self.open_logs)
+        # "Help": open the logs, or save a diagnostics zip to send to whoever runs the server.
+        self.logs_btn = ttk.Menubutton(left, text="Help")
+        menu = tk.Menu(self.logs_btn, tearoff=False, bg=BTN, fg=FG, activebackground=GREEN,
+                       activeforeground="#0c1a0a", relief="flat", borderwidth=0)
+        menu.add_command(label="Save diagnostics to the Desktop…", command=self.save_diagnostics)
+        menu.add_command(label="Open logs folder", command=self.open_logs)
+        self.logs_btn["menu"] = menu
         self.logs_btn.grid(row=0, column=0, sticky="w")
         self.is_publisher = publisher_config_path().is_file()
         if self.is_publisher:  # Michael's PC only: publish / server update / restarts
@@ -554,6 +563,47 @@ class LauncherWindow:
 
     def open_game_log(self) -> None:
         self._open_folder(self.core.game_log.parent)
+
+    def save_diagnostics(self) -> None:
+        from . import diagnostics
+
+        if self.busy:
+            messagebox.showinfo(APP_NAME, "Wait for the update check to finish, then try again.", parent=self.root)
+            return
+        prev = (self.status.get(), self.detail.get())
+        self.status.set("Saving diagnostics…")
+        self.detail.set("Checking every file; this takes a few seconds.")
+        result: dict = {}
+
+        def work() -> None:
+            try:
+                result["path"] = diagnostics.save(self.core, self.log_path, self.srv_text.get())
+            except Exception as e:  # noqa: BLE001
+                log.exception("saving diagnostics failed")
+                result["error"] = str(e)
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+
+        def wait() -> None:
+            if t.is_alive():
+                self.root.after(200, wait)
+                return
+            self.status.set(prev[0])
+            self.detail.set(prev[1])
+            if "error" in result:
+                messagebox.showerror(APP_NAME, f"Couldn't save diagnostics: {result['error']}", parent=self.root)
+                return
+            path = result["path"]
+            messagebox.showinfo(
+                APP_NAME,
+                f"Saved {path.name} to {path.parent}.\n\n"
+                "Send that file to whoever runs your server (Telegram works fine).\n"
+                "It has your logs and a list of your mod files, no passwords.",
+                parent=self.root)
+            self._open_folder(path.parent)
+
+        wait()
 
     def open_logs(self) -> None:
         self._open_folder(self.log_path.parent)
