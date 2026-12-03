@@ -8,6 +8,7 @@ lynx_mod_launcher.egg-info/requires.txt
 lynx_mod_launcher.egg-info/top_level.txt
 lynxlauncher/__init__.py
 lynxlauncher/build_config.py
+lynxlauncher/diagnostics.py
 lynxlauncher/doorstop.py
 lynxlauncher/gui.py
 lynxlauncher/http.py
@@ -27,6 +28,7 @@ lynxlauncher/assets/header.png
 lynxlauncher/assets/icon.png
 lynxlauncher/assets/lynx.ico
 lynxlauncher/assets/splash.png
+tests/test_diagnostics.py
 tests/test_doorstop_launch.py
 tests/test_github_and_safety.py
 tests/test_launchwatch.py

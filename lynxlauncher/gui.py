@@ -237,6 +237,7 @@ class LauncherWindow:
                 self.srv_row.grid_remove()  # a friend with no status address: no row at all
         self.srv_status = None
         self.srv_fast_until = 0.0  # poll faster for a while after a restart
+        self.waiting_for_server = False
         self.srv_queue: queue.Queue = queue.Queue()
         self.tools = None
         self.root.bind("<Return>", lambda _e: self.on_launch() if str(self.launch_btn["state"]) == "normal" else None)
@@ -407,7 +408,9 @@ class LauncherWindow:
             self.srv_dot.configure(fg=MUTED)
         else:
             st = self.srv_status
-            self.srv_text.set(st.text(target.name or "Server"))
+            if st.online and st.name:
+                self.srv_last_name = st.name
+            self.srv_text.set(st.text(target.name or getattr(self, "srv_last_name", "") or "Server"))
             self.srv_dot.configure(fg=GREEN_HI if st.online else "#d9534f")
         if self.tools is not None:
             self.tools.show_status(self.srv_text.get())
@@ -447,8 +450,52 @@ class LauncherWindow:
             messagebox.showerror(APP_NAME, "That folder doesn't contain Valheim. Try again.", parent=self.root)
 
     def on_launch(self) -> None:
+        if self.waiting_for_server:  # the button reads "Cancel" while waiting
+            self._stop_waiting("Stopped waiting for the server.")
+            return
         if self.busy or not self.ensure_game():
             return
+        st = self.srv_status
+        if self.srv_target and st is not None and not st.online:
+            name = self.srv_target.name or getattr(self, "srv_last_name", "") or "the server"
+            if messagebox.askyesno(APP_NAME, f"{name[0].upper() + name[1:]} looks offline or is still starting up.\n\n"
+                                   "Wait until it's up, then start Valheim automatically?\n"
+                                   "(No starts Valheim now.)", parent=self.root):
+                self._start_waiting(name)
+                return
+        self._do_launch()
+
+    # -- waiting for the server ---------------------------------------------------
+
+    def _start_waiting(self, name: str) -> None:
+        self.waiting_for_server = True
+        self._wait_prev = (self.status.get(), self.detail.get())
+        self.status.set(f"Waiting for {name} to come online…")
+        self.detail.set("Valheim starts as soon as it's up. Click Cancel to stop waiting.")
+        self.launch_btn.configure(text="Cancel")
+        self.srv_fast_until = float("inf")  # check every 5 s while waiting
+        self.root.after(1000, self._wait_tick)
+
+    def _wait_tick(self) -> None:
+        if not self.waiting_for_server:
+            return
+        st = self.srv_status
+        if st is not None and st.online and not self.busy:
+            self._stop_waiting(None)
+            log.info("server is up: launching")
+            self._do_launch()
+            return
+        self.root.after(1000, self._wait_tick)
+
+    def _stop_waiting(self, message: str | None) -> None:
+        self.waiting_for_server = False
+        self.srv_fast_until = 0.0
+        self.launch_btn.configure(text="Launch")
+        prev = getattr(self, "_wait_prev", ("", ""))
+        self.status.set(prev[0])
+        self.detail.set(message or prev[1])
+
+    def _do_launch(self) -> None:
         try:
             spec = self.core.prepare_launch()
         except (DoorstopError, OSError) as e:
