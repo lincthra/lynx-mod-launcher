@@ -192,3 +192,29 @@ def test_window_marker_for_the_launcher_button(tmp_path, monkeypatch):
     assert manager_app.window_opened_after(before)
     assert not manager_app.window_opened_after(time.time() + 5)
     assert manager_app.manager_log_path().name == "manager.log"
+
+
+def test_manager_starts_for_real(tmp_path):
+    """Run lynx-manager as a real process, the way the launcher's button does."""
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    env = dict(os.environ, LYNX_HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(tmp_path / "xdg"),
+               XDG_DATA_HOME=str(tmp_path / "share"), PYTHONPATH=str(Path(__file__).resolve().parent.parent))
+    proc = subprocess.Popen([sys.executable, "-m", "lynxlauncher.manager_app", "--no-window", "--profiles",
+                             str(tmp_path / "profiles")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        line = ""
+        deadline = time.time() + 15
+        while time.time() < deadline and "running at" not in line:
+            line = proc.stdout.readline()
+            if not line and proc.poll() is not None:
+                break
+        assert "running at" in line, (line, proc.poll(), proc.stdout.read() if proc.poll() is not None else "")
+        assert (tmp_path / "home" / "logs" / "manager.log").is_file()
+    finally:
+        proc.terminate()
+        proc.wait(5)

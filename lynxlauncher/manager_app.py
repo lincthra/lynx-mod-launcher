@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import logging.handlers
 import os
 import shutil
 import subprocess
@@ -58,6 +59,17 @@ def window_opened_after(t: float) -> bool:
         return float(window_marker().read_text("utf-8")) >= t
     except (OSError, ValueError):
         return False
+
+
+def setup_logging(verbose: bool = False) -> None:
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        manager_log_path().parent.mkdir(parents=True, exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(manager_log_path(), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+        logging.getLogger().addHandler(fh)
+    except OSError:
+        pass
 
 
 def state_file() -> Path:
@@ -248,16 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profiles", type=Path, help="profile folder (default: <launcher data>/profiles)")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s: %(message)s")
-    try:
-        import logging.handlers
-
-        manager_log_path().parent.mkdir(parents=True, exist_ok=True)
-        fh = logging.handlers.RotatingFileHandler(manager_log_path(), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
-        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
-        logging.getLogger().addHandler(fh)
-    except OSError:
-        pass
+    setup_logging(args.verbose)
     log.info("starting (%s)", " ".join(argv if argv is not None else sys.argv[1:]) or "window")
 
     install_desktop_entry()
