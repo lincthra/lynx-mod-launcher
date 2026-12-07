@@ -1,4 +1,5 @@
 import json
+import os
 import socket
 import urllib.error
 import urllib.request
@@ -44,7 +45,8 @@ def test_settings_password_and_sessions(tmp_path):
     assert st.session_ok(tok) and not st.session_ok("nope")
     raw = (tmp_path / "s.json").read_text()
     assert tok not in raw and "correct horse" not in raw  # only hashes on disk
-    assert (tmp_path / "s.json").stat().st_mode & 0o077 == 0
+    if os.name != "nt":  # Windows has no Unix permission bits
+        assert (tmp_path / "s.json").stat().st_mode & 0o077 == 0
     assert Settings(tmp_path / "s.json").session_ok(tok)  # survives a restart
     st.set_password("another password")  # a new password signs everyone out
     assert not st.session_ok(tok)

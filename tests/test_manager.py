@@ -427,7 +427,8 @@ def test_rollback_pin_configs_and_publish(tmp_path, monkeypatch):
         code, raw = call(base, "POST", "/api/profiles/P/make-published")
         assert code == 200, raw
         text = conf.read_text()
-        assert "# profile = " in text and f'source = "{app.store.root / "P"}"' in text
+        import tomllib
+        assert "# profile = " in text and tomllib.loads(text)["source"] == str(app.store.root / "P")
         st = json.loads(call(base, "GET", "/api/publish")[1])
         assert st["configured"] and st["managed_profile"] == "P"
         # a run streams its output (fake lynx-publish)
