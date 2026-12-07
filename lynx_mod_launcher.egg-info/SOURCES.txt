@@ -10,6 +10,7 @@ lynxlauncher/__init__.py
 lynxlauncher/build_config.py
 lynxlauncher/diagnostics.py
 lynxlauncher/doorstop.py
+lynxlauncher/galecheck.py
 lynxlauncher/gui.py
 lynxlauncher/http.py
 lynxlauncher/launcher_app.py

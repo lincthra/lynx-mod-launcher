@@ -468,6 +468,31 @@ def pending_uploads(cfg: PublishConfig, manifest: Manifest, out: Out) -> list | 
     return [e for e in files if not (root / manifest.object_relpath(e.sha256)).is_file()]
 
 
+def published_manifest(cfg: PublishConfig) -> Manifest | None:
+    """The manifest friends currently get (None if there isn't one or we can't read it)."""
+    try:
+        repo = github_repo(cfg.dest)
+        if repo:
+            from .http import HttpFetcher
+            return Manifest.from_json(HttpFetcher(timeout=15).get_bytes(github_manifest_url(repo)))
+        if is_remote(cfg.dest):
+            return None
+        path = Path(cfg.dest).expanduser() / "manifest.json"
+        return Manifest.from_json(path.read_bytes()) if path.is_file() else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def manifest_diff(old: Manifest, new: Manifest) -> tuple[list[str], list[str], list[str]]:
+    """(added, changed, removed) paths going from the published manifest to this one."""
+    a = {e.path: e.sha256 for e in old.files}
+    b = {e.path: e.sha256 for e in new.files}
+    added = sorted(p for p in b if p not in a)
+    changed = sorted(p for p in b if p in a and a[p] != b[p])
+    removed = sorted(p for p in a if p not in b)
+    return added, changed, removed
+
+
 def check_secrets(manifest: Manifest, allow: list[str]) -> list[str]:
     secret = PathMatcher(SECRET_PATTERNS)
     skip = PathMatcher(SECRET_SKIP)
@@ -610,6 +635,8 @@ def publish(
             + "\nAdd them to 'exclude' (or to 'allow_secrets' if they're safe)."
         )
     out(f"{cfg.name}: {len(manifest.files)} files, {fmt_size(manifest.total_size)}, version {manifest.version}")
+    from .galecheck import report as gale_report
+    gale_report(Path(cfg.source), out)
     keep = PathMatcher(cfg.keep)
     for pattern in cfg.keep:
         if not any(PathMatcher([pattern]).matches(e.path) for e in manifest.files):
@@ -622,10 +649,27 @@ def publish(
         out("  (full file list is in the log; add --list to print it)")
     if dry_run:
         pending = pending_uploads(cfg, manifest, out)
+        current = published_manifest(cfg)
+        diff = manifest_diff(current, manifest) if current else None
+        if diff and any(diff):
+            added, changed, removed = diff
+            out(f"Compared with what friends have now: {len(added)} added, "
+                f"{len(changed)} changed, {len(removed)} removed.")
+            for label, paths in (("+", added), ("~", changed), ("-", removed)):
+                for path in paths[:25]:
+                    out(f"    {label} {path}")
+                if len(paths) > 25:
+                    out(f"    {label} … and {len(paths) - 25} more (see the log)")
+                    for path in paths[25:]:
+                        detail(out, f"    {label} {path}")
         if pending is None:
             out("Dry run: nothing published.")
-        elif not pending:
+        elif not pending and diff is not None and not any(diff):
             out("Dry run: everything is already published (friends would see 'Up to date').")
+        elif not pending and diff is None:
+            out("Dry run: no new files to upload (couldn't read the published file list to compare).")
+        elif not pending:
+            out("Dry run: no new files to upload, but the file list changed; publishing would update friends.")
         else:
             seen: set[str] = set()
             uniq = [e for e in pending if not (e.sha256 in seen or seen.add(e.sha256))]
