@@ -191,7 +191,29 @@ def read_plugin_folders(profile_dir: Path) -> list[InstalledMod]:
     return out
 
 
+def read_manager_profile(profile_dir: Path) -> list[InstalledMod] | None:
+    """Mods listed in a Lynx manager profile's profile.json, or None if it isn't one."""
+    path = Path(profile_dir) / "profile.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    out = []
+    for m in data.get("mods", []) if isinstance(data, dict) else []:
+        if not isinstance(m, dict) or m.get("enabled") is False or not isinstance(m.get("ident"), str):
+            continue
+        owner, sep, name = m["ident"].partition("-")
+        if sep:
+            out.append(InstalledMod(owner, name, str(m.get("version", "")), _backend(m.get("backend"))))
+    return out
+
+
 def installed_mods(profile_dir: Path, db: Path | None = None) -> list[InstalledMod]:
+    managed = read_manager_profile(Path(profile_dir))
+    if managed is not None:
+        return [m for m in managed if m.owner and m.ident not in SKIP]
     mods = read_gale_profile(Path(profile_dir), db)
     if mods is None:
         mods = read_plugin_folders(Path(profile_dir))

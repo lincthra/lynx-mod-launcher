@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lynx Mod Manager</title>
+<meta name="theme-color" content="#14181c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/icons/lynx-192.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/lynx-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/lynx-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icons/lynx-48.png">
+<link rel="icon" type="image/png" sizes="64x64" href="/assets/icons/lynx-64.png">
+<link rel="icon" type="image/png" sizes="128x128" href="/assets/icons/lynx-128.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/assets/icons/lynx-256.png">
+<style>
+:root {
+  --bg: #14181c; --panel: #1a1f24; --raise: #242b31; --raise-hi: #2f373f; --border: #2c343b;
+  --fg: #e8ece6; --muted: #8b949b; --green: #44ab38; --green-hi: #55c447; --red: #d0584a; --amber: #d9a441;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { background: var(--raise); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--raise-hi); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--green); border-color: var(--green); color: #0c1a0a; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--green-hi); }
+button.danger { color: var(--red); }
+input[type=text], input[type=search], input[type=number], input[type=password] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; width: 100%; }
+input:focus { outline: 2px solid var(--green); outline-offset: -1px; }
+.app { display: grid; grid-template-columns: 270px 1fr; height: 100%; }
+aside { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+aside header { padding: 16px 16px 8px; }
+aside h1 { font-size: 16px; margin: 0; }
+aside .ver { color: var(--muted); font-size: 12px; }
+.plist { flex: 1; overflow: auto; padding: 4px 8px; }
+.pitem { display: block; width: 100%; text-align: left; border: 0; background: none; border-radius: 6px; padding: 8px 10px; margin: 1px 0; }
+.pitem:hover { background: var(--raise); }
+.pitem.sel { background: var(--raise-hi); box-shadow: inset 3px 0 0 var(--green); }
+.pitem .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pitem .m { color: var(--muted); font-size: 12px; }
+aside footer { padding: 10px; display: grid; gap: 6px; border-top: 1px solid var(--border); }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.top { padding: 16px 20px 12px; border-bottom: 1px solid var(--border); }
+.top h2 { margin: 0 0 2px; font-size: 20px; }
+.top .sub { color: var(--muted); font-size: 13px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.warn { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: #3a2f17; color: var(--amber); font-size: 13px; }
+.filter { padding: 10px 20px; display: flex; min-width: 0; gap: 10px; align-items: center; }
+.filter .count { color: var(--muted); white-space: nowrap; font-size: 13px; }
+.mods { flex: 1; overflow: auto; padding: 0 12px 16px; }
+.mod { display: grid; gap: 12px; align-items: center; padding: 8px; border-radius: 6px; }
+.mod:hover { background: var(--panel); }
+.mod img, .mod .noicon { width: 40px; height: 40px; border-radius: 6px; background: var(--raise); object-fit: cover; }
+.mod .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod .d { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod .r { text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mod .v { color: var(--fg); font-size: 13px; }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--raise); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.tag.off { color: var(--amber); }
+.tag.loose { color: var(--amber); }
+.empty { color: var(--muted); padding: 40px 20px; text-align: center; }
+dialog { background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 10px; padding: 20px; width: min(460px, 92vw); }
+dialog::backdrop { background: #0008; }
+dialog h3 { margin: 0 0 12px; }
+dialog p { color: var(--muted); margin: 0 0 12px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+dialog .err { color: var(--red); min-height: 1.4em; margin-top: 8px; font-size: 13px; }
+.galelist { max-height: 300px; overflow: auto; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.galelist label { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.galelist label:last-child { border-bottom: 0; }
+.galelist label:hover { background: var(--raise); }
+.galelist input { margin-right: 8px; accent-color: var(--green); }
+.galelist .m { color: var(--muted); font-size: 12px; }
+.toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; width: min(380px, 92vw); z-index: 10; }
+.toast { background: var(--raise); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 4px 16px #0006; }
+.toast.error { border-color: var(--red); }
+.toast .bar { height: 4px; background: var(--bg); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+.toast .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s; }
+.toast .bar.spin i { width: 30%; animation: spin 1.1s infinite ease-in-out; }
+@keyframes spin { from { margin-left: -30%; } to { margin-left: 100%; } }
+.toast pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; color: var(--muted); }
+
+.tools { display: flex; gap: 8px; }
+.tools button { white-space: nowrap; }
+.mod { grid-template-columns: 40px minmax(0, 1fr) auto auto; cursor: pointer; }
+.mod.off .t, .mod.off img { opacity: .5; }
+.switch { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--raise-hi); border: 0; padding: 0; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: left .15s; }
+.switch.on { background: var(--green); }
+.switch.on::after { left: 19px; background: #0c1a0a; }
+.switch:hover:not(:disabled) { background: var(--border); }
+.switch.on:hover:not(:disabled) { background: var(--green-hi); }
+.tag.ts { color: #7fb2e5; }
+.tag.hx { color: #c49be8; }
+.updates { margin: 0 20px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.updates .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.updates label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+.updates input, .plist2 input { accent-color: var(--green); }
+.plist2 { max-height: 320px; overflow: auto; margin: 0 0 8px; }
+.plist2 .it { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.plist2 .it:last-child { border-bottom: 0; }
+.plist2 .m { color: var(--muted); font-size: 12px; }
+.problems { color: var(--amber); font-size: 13px; margin: 8px 0 0; padding-left: 18px; }
+textarea { width: 100%; min-height: 90px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: inherit; color: inherit; resize: vertical; }
+.or { text-align: center; color: var(--muted); margin: 14px 0 10px; font-size: 13px; }
+.modhead { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; margin-bottom: 12px; }
+.modhead img, .modhead .noicon { width: 64px; height: 64px; border-radius: 8px; background: var(--raise); }
+.modhead h3 { margin: 0; }
+.desc { color: var(--fg) !important; }
+.facts { color: var(--muted); font-size: 13px; }
+.row.spread { justify-content: space-between; flex-wrap: wrap; }
+.launchbox { width: min(520px, 92vw); }
+.launchbox .big { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.launchbox .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 12px 0 8px; }
+.launchbox .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .4s; }
+.launchbox .bar.spin i { width: 30%; animation: spin 1.3s infinite ease-in-out; }
+.launchbox .det { color: var(--muted); min-height: 1.4em; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.launchbox .err2 { color: var(--amber); font-size: 13px; min-height: 1.2em; }
+@media (max-width: 760px) { .tools .lbl { display: none; } .filter { flex-wrap: wrap; } }
+.tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); }
+.tab { border: 0; border-radius: 6px 6px 0 0; background: none; padding: 8px 14px; color: var(--muted); }
+.tab.on { background: var(--panel); color: var(--fg); box-shadow: inset 0 -2px 0 var(--green); }
+.top { border-bottom: 0 !important; padding-bottom: 4px !important; }
+select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font: inherit; }
+.bfilters { padding: 10px 20px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bfilters input[type=search] { flex: 1 1 260px; width: auto; }
+.bstatus { padding: 0 20px 6px; color: var(--muted); font-size: 12px; display: flex; gap: 10px; align-items: center; }
+.bstatus button { padding: 2px 8px; font-size: 12px; }
+.pkg .r .dl { color: var(--muted); }
+.pkg .act { min-width: 92px; }
+.pkg .act.installed { color: var(--muted); }
+.more { display: block; margin: 12px auto; }
+.cats { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.drop { border: 2px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; }
+.drop.hot, body.dragging .drop { border-color: var(--green); color: var(--fg); }
+.drop .fname { color: var(--fg); font-weight: 600; margin-top: 4px; }
+body.dragging::after { content: "Drop a mod zip to install it"; position: fixed; inset: 12px; border: 3px dashed var(--green); border-radius: 14px;
+  display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 600; background: #14181ccc; z-index: 50; pointer-events: none; }
+.launchbox { text-align: center; background: var(--bg) !important; }
+.launchbox img.logo { width: 220px; height: auto; display: block; margin: 0 auto 6px; }
+.launchbox .row { justify-content: center; }
+.mod.open { background: var(--panel); border-radius: 6px 6px 0 0; }
+.drawer { background: var(--panel); border-radius: 0 0 6px 6px; padding: 4px 12px 12px 60px; margin-bottom: 4px; font-size: 13px; }
+.drawer .desc2 { margin: 0 0 8px; white-space: pre-wrap; }
+.drawer .facts2 { color: var(--muted); margin: 2px 0; }
+.drawer .facts2 b { color: var(--fg); font-weight: 600; }
+.drawer .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.drawer .btns button { padding: 4px 10px; font-size: 13px; }
+.drawer .site { display: flex; align-items: center; gap: 8px; margin: 3px 0; color: var(--muted); }
+.drawer a { color: var(--green-hi); cursor: pointer; text-decoration: underline; }
+.acts { display: grid; gap: 4px; min-width: 112px; }
+.acts button { padding: 3px 8px; font-size: 12px; white-space: nowrap; }
+.acts button.installed { color: var(--muted); }
+.ctx { position: fixed; z-index: 60; background: var(--raise); border: 1px solid var(--border); border-radius: 8px; padding: 4px; min-width: 190px; box-shadow: 0 6px 24px #000a; }
+.ctx button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 5px; }
+.ctx button:hover:not(:disabled) { background: var(--raise-hi); }
+.ctx button.danger { color: var(--red); }
+.ctx hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+@media (max-width: 760px) { .drawer { padding-left: 12px; } }
+.brand { display: flex; gap: 10px; align-items: center; }
+.brand img { width: 40px; height: 40px; }
+.tag.pub { color: var(--green-hi); font-size: 12px; margin-left: 10px; vertical-align: 4px; }
+.tag.pinned { color: var(--amber); }
+.vsrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.vsrow:last-child { border-bottom: 0; }
+.vsrow .m { color: var(--muted); font-size: 12px; }
+.vsrow button { padding: 3px 10px; font-size: 12px; }
+#view-configs { gap: 0; }
+.cfglist { width: 300px; flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; padding: 10px; gap: 8px; }
+#cfiles { overflow: auto; flex: 1; }
+.cfile { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; }
+.cfile:hover { background: var(--raise); }
+.cfile.sel { background: var(--raise-hi); box-shadow: inset 3px 0 0 var(--green); }
+.cfile .n { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfile .m { font-size: 11px; color: var(--muted); }
+.cfgedit { flex: 1; min-width: 0; overflow: auto; padding: 12px 20px 40px; }
+.cfgbar { position: sticky; top: -12px; background: var(--bg); padding: 8px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; z-index: 2; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.cfgbar .fn { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cfgbar .dirty { color: var(--amber); font-size: 12px; }
+.csec h4 { margin: 18px 0 6px; font-size: 14px; color: var(--green-hi); }
+.centry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 300px); gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.centry .k { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.centry .k.changed::after { content: " •"; color: var(--amber); }
+.centry .ds { color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+.centry .df { color: var(--muted); font-size: 11px; }
+.centry .df a { color: var(--green-hi); cursor: pointer; }
+.centry .ctl { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.centry .ctl input[type=text], .centry .ctl input[type=number], .centry .ctl select { width: 100%; }
+.centry .ctl input[type=range] { flex: 1; accent-color: var(--green); }
+.centry .ctl input[type=number] { max-width: 90px; }
+.flagset { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; font-size: 12px; }
+.flagset input { accent-color: var(--green); }
+.rawtext { width: 100%; min-height: 60vh; font: 12px/1.4 ui-monospace, "JetBrains Mono", Consolas, monospace; }
+.pubgroups { padding: 4px 20px 10px; display: grid; gap: 8px; }
+.pubgroups .g { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pubgroups .g .lbl { width: 110px; color: var(--muted); font-size: 13px; }
+.logwrap { position: relative; flex: 1; display: flex; min-height: 0; margin: 0 20px 16px; }
+.logbtns { position: absolute; top: 8px; right: 10px; display: flex; gap: 6px; }
+.logbtns button { padding: 3px 9px; font-size: 12px; opacity: .85; }
+.publog { flex: 1; margin: 0; background: #0e1114; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow: auto;
+  font: 12px/1.45 ui-monospace, "JetBrains Mono", Consolas, monospace; color: var(--fg); white-space: pre-wrap; min-height: 120px; }
+@media (max-width: 760px) {
+  #view-configs { flex-direction: column; }
+  .cfglist { width: auto; max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .centry { grid-template-columns: 1fr; }
+  .centry .ctl { justify-content: flex-start; }
+  .flagset { justify-content: flex-start; }
+}
+.pitem .pubmark { color: var(--green-hi); font-size: 11px; font-weight: 600; margin-left: 6px; }
+.filter select { flex: none; width: auto; max-width: 190px; }
+.dirbtn { padding: 6px 10px; font-size: 15px; line-height: 1; }
+#q { flex: 1 1 220px; width: auto; min-width: 160px; }
+.setbody { padding: 4px 20px 30px; display: grid; gap: 14px; max-width: 760px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; }
+.card p { color: var(--muted); margin: 0 0 10px; font-size: 13px; }
+.card .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.card .line input { flex: 1 1 200px; width: auto; }
+.card .addr { font: 15px ui-monospace, "JetBrains Mono", Consolas, monospace; color: var(--green-hi); word-break: break-all; }
+.card .ok { color: var(--green-hi); } .card .bad { color: var(--amber); }
+.qrs { display: flex; flex-wrap: wrap; gap: 16px; margin: 10px 0; }
+.qr { background: var(--raise); border: 1px solid var(--border); border-radius: 10px; padding: 12px; width: 236px; text-align: center; }
+.qr img { width: 200px; height: 200px; border-radius: 6px; background: #fff; display: block; margin: 0 auto 8px; image-rendering: pixelated; }
+.qr .addr { font-size: 12px; display: block; margin-bottom: 6px; }
+.qr .kind { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.qr .qrbtns { display: flex; gap: 6px; justify-content: center; }
+.qr.folded { align-self: flex-start; }
+.card code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.card .sess { font-size: 12px; color: var(--muted); padding: 4px 0; border-bottom: 1px solid var(--border); }
+.menu-btn { display: none; }
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; }
+  aside { position: fixed; inset: 0 30% 0 0; z-index: 5; transform: translateX(-100%); transition: transform .2s; }
+  aside.open { transform: none; box-shadow: 0 0 40px #000a; }
+  .menu-btn { display: inline-block; margin-right: 8px; }
+  .mod .r .sz { display: none; }
+  .actions button { padding: 5px 10px; font-size: 13px; }
+  .top { padding: 12px 14px 4px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside id="side">
+    <header class="brand"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Manager</h1><div class="ver">version __LYNX_VERSION__</div></div></header>
+    <div class="plist" id="plist"></div>
+    <footer>
+      <button id="btn-publish">⇪ Publish &amp; server</button>
+      <button id="btn-settings">⚙ Settings</button>
+      <button id="btn-new">New empty profile</button>
+      <button id="btn-import" class="primary">Import from Gale…</button>
+    </footer>
+  </aside>
+  <main style="display:flex; flex-direction:column">
+    <div id="page-profile" style="display:flex; flex-direction:column; min-height:0; flex:1">
+    <div class="top">
+      <h2><button class="menu-btn" id="btn-menu" aria-label="Profiles">☰</button><span id="pname">No profile selected</span><span class="tag pub" id="pubbadge" hidden>published to friends</span></h2>
+      <div class="sub" id="psub"></div>
+      <div class="actions" id="pactions" hidden>
+        <button class="primary" id="btn-launch">Launch</button>
+        <button id="btn-clone">Clone…</button>
+        <button id="btn-rename">Rename…</button>
+        <button id="btn-open">Open profile folder</button>
+        <button id="btn-game">Open game folder</button>
+        <button class="danger" id="btn-delete">Delete…</button>
+      </div>
+      <div class="warn" id="pwarn" hidden></div>
+    </div>
+    <div class="tabs" id="tabs" hidden>
+      <button class="tab on" id="tab-installed">Installed</button>
+      <button class="tab" id="tab-browse">Browse mods</button>
+      <button class="tab" id="tab-configs">Configs</button>
+    </div>
+    <div id="view-installed" style="display:flex; flex-direction:column; min-height:0; flex:1">
+    <div class="filter" id="filterbar" hidden>
+      <input type="search" id="q" placeholder="Filter mods" title="Matches name, author and description">
+      <select id="mshow" aria-label="Show">
+        <option value="all">All mods</option><option value="on">Enabled</option><option value="off">Disabled</option>
+        <option value="thunderstore">Thunderstore</option><option value="hexium">Hexium</option><option value="local">Local zips</option>
+        <option value="untracked">Untracked</option><option value="pinned">Pinned</option>
+      </select>
+      <select id="msort" aria-label="Sort">
+        <option value="name">Name</option><option value="author">Author</option><option value="changed">Recently installed/updated</option>
+        <option value="size">Size</option><option value="off">Disabled first</option><option value="source">Source</option>
+      </select>
+      <button id="mdir" class="dirbtn" title="Reverse the order" aria-label="Reverse the order">↓</button>
+      <span class="count" id="count"></span>
+      <div class="tools">
+        <button id="btn-add" class="primary">+<span class="lbl"> Add mods</span></button>
+        <button id="btn-updates">⟳<span class="lbl"> Check for updates</span></button>
+      </div>
+    </div>
+    <div class="updates" id="updbox" hidden>
+      <div class="hd"><strong id="upd-title"></strong><span><button id="upd-close">Hide</button> <button class="primary" id="upd-go">Update selected</button></span></div>
+      <div id="upd-list"></div>
+    </div>
+    <div class="mods" id="mods"><div class="empty" id="empty">Import a profile from Gale to get started.</div></div>
+    </div>
+    <div id="view-browse" hidden style="display:none; flex-direction:column; min-height:0; flex:1">
+      <div class="bfilters">
+        <input type="search" id="bq" placeholder="Search Thunderstore and Hexium">
+        <select id="bsource"><option value="all">All sites</option><option value="thunderstore">Thunderstore</option><option value="hexium">Hexium</option></select>
+        <select id="bcat"><option value="">All categories</option></select>
+        <select id="bsort"><option value="downloads">Most downloaded</option><option value="updated">Recently updated</option>
+          <option value="new">Newest</option><option value="rating">Top rated</option><option value="name">Name</option></select>
+      </div>
+      <div class="bstatus"><span id="bstat"></span><button id="brefresh">Refresh list</button></div>
+      <div class="mods" id="bresults"></div>
+    </div>
+    <div id="view-configs" hidden style="display:none; min-height:0; flex:1">
+      <div class="cfglist">
+        <input type="search" id="cq" placeholder="Filter config files">
+        <div id="cfiles"></div>
+      </div>
+      <div class="cfgedit" id="cedit"><div class="empty">Pick a config file.</div></div>
+    </div>
+    </div>
+    <div id="page-settings" hidden style="display:none; flex-direction:column; min-height:0; flex:1; overflow:auto">
+      <div class="top"><h2><button class="menu-btn" id="btn-menu3" aria-label="Profiles">☰</button>Settings</h2></div>
+      <div class="setbody" id="set-body"></div>
+    </div>
+    <div id="page-publish" hidden style="display:none; flex-direction:column; min-height:0; flex:1">
+      <div class="top">
+        <h2><button class="menu-btn" id="btn-menu2" aria-label="Profiles">☰</button>Publish &amp; server</h2>
+        <div class="sub" id="pub-status">Checking the server…</div>
+        <div class="sub" id="pub-source"></div>
+        <div class="actions" id="pub-switch"></div>
+      </div>
+      <div class="pubgroups" id="pub-groups"></div>
+      <div class="logwrap">
+        <pre class="publog" id="pub-log"></pre>
+        <div class="logbtns"><button id="log-copy" title="Copy the output">⧉ Copy</button><button id="log-clear" title="Clear the output">Clear</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlg-name">
+  <h3 id="dn-title"></h3>
+  <p id="dn-text"></p>
+  <input type="text" id="dn-input" maxlength="64" autocomplete="off">
+  <div class="err" id="dn-err"></div>
+  <div class="row"><button id="dn-cancel">Cancel</button><button class="primary" id="dn-ok">OK</button></div>
+</dialog>
+
+<dialog id="dlg-import">
+  <h3>Import from Gale</h3>
+  <p>Copies a Gale profile into the manager. Gale's copy isn't touched, and the two stay separate from then on.</p>
+  <div class="galelist" id="galelist"></div>
+  <label for="gi-name">Name in the manager</label>
+  <input type="text" id="gi-name" maxlength="64" autocomplete="off">
+  <div class="err" id="gi-err"></div>
+  <div class="row"><button id="gi-cancel">Cancel</button><button class="primary" id="gi-ok">Import</button></div>
+</dialog>
+
+<dialog id="dlg-confirm">
+  <h3 id="dc-title"></h3>
+  <p id="dc-text"></p>
+  <div class="row"><button id="dc-cancel">Cancel</button><button class="primary" id="dc-ok">OK</button></div>
+</dialog>
+
+<dialog id="dlg-add">
+  <h3>Add mods</h3>
+  <p>Names (Owner-Name) or Thunderstore/Hexium links, one per line. Dependencies are added automatically.</p>
+  <textarea id="add-refs" placeholder="Azumatt-AzuCraftyBoxes&#10;https://thunderstore.io/c/valheim/p/ValheimModding/Jotunn/"></textarea>
+  <div class="or">or install a zip you built</div>
+  <div class="drop" id="add-drop">Drop a .zip here, or click to choose one<div class="fname" id="add-fname"></div></div>
+  <input type="file" id="add-zip" accept=".zip,application/zip" hidden>
+  <input type="text" id="add-owner" placeholder="Owner (optional: from the zip, or an earlier build in this profile)" style="margin-top:8px">
+  <div class="err" id="add-err"></div>
+  <div class="row"><button id="add-cancel">Cancel</button><button class="primary" id="add-ok">Find</button></div>
+</dialog>
+
+<dialog id="dlg-plan">
+  <h3 id="plan-title">Install</h3>
+  <div class="plist2" id="plan-list"></div>
+  <ul class="problems" id="plan-problems"></ul>
+  <div class="row"><button id="plan-cancel">Cancel</button><button class="primary" id="plan-ok">Install</button></div>
+</dialog>
+
+<dialog id="dlg-versions">
+  <h3 id="vs-title"></h3>
+  <p id="vs-text">Picking an older version keeps the mod there: update checks skip it until you unpin it.</p>
+  <div class="plist2" id="vs-list"></div>
+  <div class="row"><button id="vs-close">Close</button></div>
+</dialog>
+
+<dialog id="dlg-remove">
+  <h3 id="rm-title"></h3>
+  <p id="rm-text"></p>
+  <div class="plist2" id="rm-orphans"></div>
+  <div class="row"><button id="rm-cancel">Cancel</button><button class="primary" id="rm-ok">Uninstall</button></div>
+</dialog>
+
+<dialog id="dlg-launch" class="launchbox">
+  <img class="logo" id="ln-logo" alt="" src="/assets/splash/f00.png">
+  <div class="big" id="ln-title"></div>
+  <div id="ln-status"></div>
+  <div class="bar spin" id="ln-bar"><i></i></div>
+  <div class="det" id="ln-detail"></div>
+  <div class="err2" id="ln-errors"></div>
+  <div class="row"><button id="ln-hide">Hide</button></div>
+</dialog>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+"use strict";
+const TOKEN = "__LYNX_TOKEN__";
+const BEPINEX = "denikson-BepInExPack_Valheim";
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let state = { profiles: [] }, current = null, detail = null, cfgFiles = [], cfgFile = null, pubState = null;
+
+async function api(method, path, body) {
+  const opts = { method, headers: { "X-Lynx-Token": TOKEN } };
+  if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch("/api/" + path, opts);
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* empty */ }
+  if (r.status === 401 && !LOCAL) { location.replace("/login"); throw new Error("Signed out."); }
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+const P = (name) => "profiles/" + encodeURIComponent(name);
+const LOCAL = "__LYNX_REMOTE__" !== "1";  // the server says whether this page came over Tailscale
+function openPage(url) {
+  // on this computer: the system's default browser; from another device: a new tab there
+  if (LOCAL) api("POST", "open-url", { url }).catch(e => toast(e.message, "error"));
+  else window.open(url, "_blank", "noopener");
+}
+
+function fmtSize(n) {
+  const u = ["B", "KB", "MB", "GB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n.toFixed(0)) + " " + u[i];
+}
+
+// -- toasts and jobs ------------------------------------------------------------
+function toast(text, kind, ms) {
+  const t = el("div", "toast" + (kind === "error" ? " error" : ""), text);
+  $("toasts").appendChild(t);
+  if (ms !== 0) setTimeout(() => t.remove(), ms || (kind === "error" ? 9000 : 4000));
+  return t;
+}
+function watchJob(id, title, onDone) {
+  const t = el("div", "toast"); const label = el("div", null, title); const bar = el("div", "bar spin"); bar.appendChild(el("i"));
+  t.append(label, bar); $("toasts").appendChild(t);
+  const tick = async () => {
+    let job;
+    try { job = await api("GET", "jobs/" + id); } catch (e) { setTimeout(tick, 1500); return; }
+    if (job.message) label.textContent = title + " — " + job.message;
+    if (job.progress != null && job.state === "running") { bar.className = "bar"; bar.firstChild.style.width = Math.round(job.progress * 100) + "%"; }
+    if (job.state === "running") { setTimeout(tick, 400); return; }
+    t.remove();
+    if (job.state === "error") { toast(title + " failed: " + job.message, "error"); return; }
+    const changes = job.result.changes || [];
+    const done = toast(title + ": done" + (changes.length ? "" : ""), null, changes.length ? 8000 : 4000);
+    if (changes.length) done.appendChild(el("pre", null, changes.join("\n")));
+    for (const w of (job.result.warnings || [])) { const n = toast("Note", null, 0); n.appendChild(el("pre", null, w)); n.onclick = () => n.remove(); }
+    if (onDone) onDone(job.result);
+  };
+  tick();
+}
+
+// -- profiles ----------------------------------------------------------------------
+async function refresh(select) {
+  state = await api("GET", "state");
+  const list = $("plist"); list.replaceChildren();
+  if (select) current = select;
+  if (current && !state.profiles.some(p => p.name === current)) current = null;
+  if (!current && state.profiles.length) current = localStorageGet("lynx.profile", state.profiles[0].name);
+  if (current && !state.profiles.some(p => p.name === current)) current = state.profiles[0] ? state.profiles[0].name : null;
+  for (const p of state.profiles) {
+    const b = el("button", "pitem" + (p.name === current ? " sel" : ""));
+    const n = el("div", "n", p.name);
+    if (pubState && pubState.managed_profile === p.name) { const mk = el("span", "pubmark", "⇪ published"); mk.title = "Friends get this profile"; n.appendChild(mk); }
+    b.append(n, el("div", "m", p.mods + " mods · " + fmtSize(p.size)));
+    b.onclick = () => { current = p.name; localStorageSet("lynx.profile", current); $("side").classList.remove("open"); showPage("profile"); refresh(); };
+    list.appendChild(b);
+  }
+  if (!state.profiles.length) list.appendChild(el("div", "empty", "No profiles yet."));
+  await showProfile();
+}
+function localStorageGet(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* not available */ } }
+
+async function showProfile() {
+  const has = !!current;
+  $("pactions").hidden = !has; $("filterbar").hidden = !has; $("tabs").hidden = !has;
+  if (!has) showTab("installed");
+  if (!has) { $("pname").textContent = "No profile selected"; $("psub").textContent = ""; $("pwarn").hidden = true;
+    $("mods").replaceChildren(el("div", "empty", "Import a profile from Gale to get started.")); return; }
+  const prev = detail && detail.name;
+  detail = await api("GET", P(current));
+  if (prev !== detail.name) { openIdent = null; cfgFile = null; }
+  try { cfgFiles = (await api("GET", P(current) + "/configs")).files; } catch (e) { cfgFiles = []; }
+  $("pubbadge").hidden = !(pubState && pubState.managed_profile === current);
+  $("pname").textContent = detail.name;
+  const bits = [detail.mods.length + " mods", detail.files + " files", fmtSize(detail.size)];
+  if (detail.imported_from) bits.push("from " + detail.imported_from.replace(/^gale:/, "Gale: "));
+  $("psub").textContent = bits.join(" · ");
+  $("btn-launch").disabled = !detail.bepinex;
+  const loose = detail.mods.filter(m => !m.tracked).length;
+  const warns = [];
+  if (!detail.bepinex) warns.push("BepInEx isn't installed in this profile, so it can't launch yet.");
+  if (loose) warns.push(loose + " mod folder(s) aren't in the profile's mod list (added by hand?). They're marked \"untracked\".");
+  $("pwarn").hidden = !warns.length; $("pwarn").textContent = warns.join(" ");
+  if (!detail.bepinex) { const b = el("button", null, "Install BepInEx"); b.style.marginLeft = "8px";
+    b.onclick = () => resolveAndPlan({ refs: [BEPINEX] }); $("pwarn").appendChild(b); }
+  $("updbox").hidden = true;
+  renderMods();
+  if (tab === "browse") runSearch(true);
+}
+
+function sourceTag(m) {
+  if (!m.tracked) return el("span", "tag loose", "untracked");
+  if (m.backend === "thunderstore") return el("span", "tag ts", "Thunderstore");
+  if (m.backend === "hexium") return el("span", "tag hx", "Hexium");
+  return el("span", "tag", "local");
+}
+function iconEl(m, cls) {
+  if (!m.has_icon) return el("div", "noicon");
+  const img = el("img", cls); img.loading = "lazy"; img.alt = "";
+  img.onerror = () => img.replaceWith(el("div", "noicon"));
+  img.src = "/api/" + P(detail.name) + "/icon/" + encodeURIComponent(m.ident) + "?t=" + encodeURIComponent(TOKEN);
+  return img;
+}
+function modPage(m) {
+  const name = m.ident.slice(m.owner.length + 1);
+  return m.backend === "thunderstore" ? "https://thunderstore.io/c/valheim/p/" + m.owner + "/" + name + "/"
+    : m.backend === "hexium" ? "https://valheim.hexium.gg/mods/" + m.owner + "/" + name : null;
+}
+const depIdent = (d) => d.replace(/-\d+(\.\d+)*$/, "");
+function modActions(m) {
+  const isPack = m.ident === BEPINEX, page = modPage(m);
+  return [
+    { label: m.enabled ? "Disable" : "Enable", disabled: isPack, run: () => toggleMod(m) },
+    page ? { label: "Open mod page", run: () => openPage(page) } : null,
+    { label: "Update or reinstall", disabled: !m.backend || isPack, run: () => resolveAndPlan({ mods: [{ ident: m.ident, backend: m.backend }] }) },
+    { label: "Install another version…", disabled: !m.backend, run: () => showVersions(m) },
+    m.pinned ? { label: "Unpin (allow updates)", run: () => setPinned(m, false) }
+             : { label: "Pin at " + (m.version || "this version"), disabled: !m.tracked, run: () => setPinned(m, true) },
+    configsFor(m).length ? { label: "Edit config", run: () => openConfig(configsFor(m)[0].path) } : null,
+    "-",
+    { label: "Uninstall…", danger: true, disabled: isPack, run: () => askRemove(m) },
+  ].filter(Boolean);
+}
+let openIdent = null;
+function renderMods() {
+  const q = $("q").value.trim().toLowerCase();
+  const box = $("mods"); box.replaceChildren();
+  const show = $("mshow").value, sort = $("msort").value;
+  const src = (m) => !m.tracked ? "untracked" : m.backend || "local";
+  const keep = {
+    all: () => true, on: m => m.enabled, off: m => !m.enabled, pinned: m => m.pinned,
+    thunderstore: m => src(m) === "thunderstore", hexium: m => src(m) === "hexium", local: m => src(m) === "local", untracked: m => src(m) === "untracked",
+  }[show] || (() => true);
+  const shown = detail.mods.filter(m => keep(m) && (!q || (m.name + " " + m.owner + " " + m.description + " " + m.ident).toLowerCase().includes(q)));
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  const cmp = {
+    name: byName,
+    author: (a, b) => a.owner.localeCompare(b.owner, undefined, { sensitivity: "base" }) || byName(a, b),
+    changed: (a, b) => b.changed - a.changed || byName(a, b),
+    size: (a, b) => b.size - a.size || byName(a, b),
+    off: (a, b) => (a.enabled - b.enabled) || byName(a, b),
+    source: (a, b) => src(a).localeCompare(src(b)) || byName(a, b),
+  }[sort] || byName;
+  shown.sort(cmp);
+  if (sortDesc) shown.reverse();
+  const off = detail.mods.filter(m => !m.enabled).length;
+  const filtered = q || show !== "all";
+  $("count").textContent = (filtered ? shown.length + " of " : "") + detail.mods.length + " mods" + (off ? " (" + off + " off)" : "");
+  for (const m of shown) {
+    const row = el("div", "mod" + (m.enabled ? "" : " off"));
+    row.appendChild(iconEl(m));
+    const mid = el("div"); const title = el("div", "t", m.name);
+    title.appendChild(sourceTag(m));
+    if (!m.enabled) title.appendChild(el("span", "tag off", "disabled"));
+    if (m.pinned) title.appendChild(el("span", "tag pinned", "pinned"));
+    mid.append(title, el("div", "d", [m.owner ? "by " + m.owner : "", m.description || ""].filter(Boolean).join(" · ")));
+    const right = el("div", "r"); right.append(el("div", "v", m.version || "?"), el("div", "sz", m.files ? fmtSize(m.size) : "no files"));
+    const sw = el("button", "switch" + (m.enabled ? " on" : "")); sw.title = m.enabled ? "Disable" : "Enable";
+    sw.setAttribute("aria-label", (m.enabled ? "Disable " : "Enable ") + m.name);
+    if (m.ident === BEPINEX) sw.disabled = true;
+    sw.onclick = (e) => { e.stopPropagation(); toggleMod(m, sw); };
+    row.append(mid, right, sw);
+    row.onclick = () => { openIdent = openIdent === m.ident ? null : m.ident; renderMods(); };
+    row.oncontextmenu = (e) => { e.preventDefault(); showCtx(e, modActions(m)); };
+    box.appendChild(row);
+    if (openIdent === m.ident) { row.classList.add("open"); box.appendChild(modDrawer(m)); }
+  }
+  if (!shown.length) box.appendChild(el("div", "empty", detail.mods.length ? "No mods match." : "No mods in this profile yet. Use Add mods."));
+}
+function modDrawer(m) {
+  const d = el("div", "drawer");
+  d.appendChild(el("p", "desc2", m.description || "No description."));
+  const byIdent = Object.fromEntries(detail.mods.map(x => [x.ident.toLowerCase(), x]));
+  const needs = m.dependencies.map(depIdent).filter(x => x !== BEPINEX);
+  const neededBy = detail.mods.filter(x => x.dependencies.some(dd => depIdent(dd).toLowerCase() === m.ident.toLowerCase())).map(x => x.name);
+  const fact = (label, text) => { const f = el("div", "facts2"); f.append(el("b", null, label + ": "), document.createTextNode(text)); d.appendChild(f); };
+  fact("Version", (m.version || "?") + " from " + (m.backend === "thunderstore" ? "Thunderstore" : m.backend === "hexium" ? "Hexium" : m.tracked ? "a local zip" : "nowhere (untracked folder)"));
+  fact("Files", m.files ? m.files + " (" + fmtSize(m.size) + ")" : "none");
+  if (m.pinned) fact("Pinned", "kept at " + m.version + "; update checks skip it");
+  const cfgs = configsFor(m);
+  if (cfgs.length) fact("Config", cfgs.map(c => c.path).join(", "));
+  if (needs.length) fact("Needs", needs.map(n => { const x = byIdent[n.toLowerCase()]; return x ? x.name + (x.enabled ? "" : " (disabled!)") : n.split("-").slice(1).join("-") + " (missing!)"; }).join(", "));
+  if (neededBy.length) fact("Needed by", neededBy.join(", "));
+  const btns = el("div", "btns");
+  for (const a of modActions(m)) {
+    if (a === "-") continue;
+    const b = el("button", a.danger ? "danger" : null, a.label); b.disabled = !!a.disabled; b.onclick = (e) => { e.stopPropagation(); a.run(); };
+    btns.appendChild(b);
+  }
+  d.appendChild(btns);
+  return d;
+}
+
+// -- right-click menu ---------------------------------------------------------------------------
+function showCtx(ev, items) {
+  hideCtx();
+  const menu = el("div", "ctx"); menu.id = "ctx";
+  for (const a of items) {
+    if (a === "-") { menu.appendChild(el("hr")); continue; }
+    const b = el("button", a.danger ? "danger" : null, a.label); b.disabled = !!a.disabled;
+    b.onclick = () => { hideCtx(); a.run(); };
+    menu.appendChild(b);
+  }
+  document.body.appendChild(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(ev.clientX, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.min(ev.clientY, innerHeight - r.height - 8) + "px";
+}
+function hideCtx() { const m = $("ctx"); if (m) m.remove(); }
+document.addEventListener("click", hideCtx);
+document.addEventListener("scroll", hideCtx, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideCtx(); });
+// no browser menu (Reload, Inspect…) except where it's useful: text fields
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("input, textarea")) e.preventDefault();
+});
+
+async function toggleMod(m, sw) {
+  if (sw) sw.disabled = true;
+  try {
+    const r = await api("POST", P(current) + "/enable", { ident: m.ident, enabled: !m.enabled });
+    if (r.dependents && r.dependents.length) toast(m.name + " is off, but " + r.dependents.length + " enabled mod(s) need it: " + r.dependents.join(", "), "error");
+    await showProfile();
+  } catch (e) { toast(e.message, "error"); if (sw) sw.disabled = false; }
+}
+
+// -- dialogs -----------------------------------------------------------------------
+function askName(title, text, value, okLabel, action) {
+  const d = $("dlg-name"); $("dn-title").textContent = title; $("dn-text").textContent = text;
+  $("dn-input").value = value || ""; $("dn-err").textContent = ""; $("dn-ok").textContent = okLabel;
+  $("dn-ok").onclick = async () => {
+    $("dn-ok").disabled = true;
+    try { await action($("dn-input").value.trim()); d.close(); }
+    catch (e) { $("dn-err").textContent = e.message; }
+    finally { $("dn-ok").disabled = false; }
+  };
+  $("dn-input").onkeydown = (e) => { if (e.key === "Enter") $("dn-ok").click(); };
+  $("dn-cancel").onclick = () => d.close();
+  d.showModal(); $("dn-input").select();
+}
+function confirmBox(title, text, okLabel, action) {
+  const d = $("dlg-confirm"); $("dc-title").textContent = title; $("dc-text").textContent = text; $("dc-ok").textContent = okLabel;
+  $("dc-ok").onclick = async () => { d.close(); try { await action(); } catch (e) { toast(e.message, "error"); } };
+  $("dc-cancel").onclick = () => d.close();
+  d.showModal();
+}
+function uniqueName(base) {
+  const taken = new Set(state.profiles.map(p => p.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) { const n = base + " " + i; if (!taken.has(n.toLowerCase())) return n; }
+}
+
+$("btn-new").onclick = () => askName("New empty profile", "An empty profile with no mods or BepInEx yet.", uniqueName("New profile"), "Create",
+  async (name) => { const r = await api("POST", "profiles", { name }); await refresh(r.profile); });
+$("btn-clone").onclick = () => askName("Clone " + current, "Makes an independent copy. Changes to one never affect the other.", uniqueName(current + " copy"), "Clone",
+  async (name) => { const r = await api("POST", P(current) + "/clone", { name }); watchJob(r.job, "Cloning " + current, (res) => refresh(res.profile)); });
+$("btn-rename").onclick = () => askName("Rename " + current, "", current, "Rename",
+  async (name) => { const r = await api("POST", P(current) + "/rename", { name }); localStorageSet("lynx.profile", r.profile); await refresh(r.profile); });
+$("btn-delete").onclick = () => confirmBox("Delete " + current + "?", "It's moved to the manager's trash folder, not erased, so it can be recovered.", "Delete",
+  async () => { await api("POST", P(current) + "/delete", {}); current = null; await refresh(); toast("Moved to the trash folder."); });
+$("btn-open").onclick = () => api("POST", P(current) + "/open", {}).catch(e => toast(e.message, "error"));
+$("btn-game").onclick = () => api("POST", "open-game", {}).catch(e => toast(e.message, "error"));
+$("btn-launch").onclick = async () => {
+  try { const r = await api("POST", P(current) + "/launch", {}); launchOverlay(r.job, current); }
+  catch (e) { toast(e.message, "error"); }
+};
+
+// -- launch overlay: the same progress the launcher's splash shows ---------------------------
+let launchTimer = null;
+function launchOverlay(id, name) {
+  const d = $("dlg-launch"); $("ln-title").textContent = "Launching " + name;
+  $("ln-status").textContent = "Starting Valheim…"; $("ln-detail").textContent = ""; $("ln-errors").textContent = "";
+  const bar = $("ln-bar"); bar.className = "bar spin"; bar.firstChild.style.width = "";
+  $("ln-hide").textContent = "Hide"; $("ln-hide").onclick = () => d.close();
+  if (!d.open) d.showModal();
+  startLogo();
+  d.addEventListener("close", stopLogo, { once: true });
+  let lastKey = "", lastChange = Date.now();
+  clearTimeout(launchTimer);
+  const tick = async () => {
+    let job;
+    try { job = await api("GET", "jobs/" + id); } catch (e) { launchTimer = setTimeout(tick, 1500); return; }
+    const x = job.detail || {};
+    const key = [x.loaded, x.last_mod, x.phase].join("|");
+    if (key !== lastKey) { lastKey = key; lastChange = Date.now(); }
+    const stalled = Date.now() - lastChange > 45000;
+    if (job.state === "error") {
+      $("ln-status").textContent = "Couldn't start Valheim"; $("ln-detail").textContent = job.message;
+      bar.className = "bar"; bar.firstChild.style.width = "0"; $("ln-hide").textContent = "Close"; return;
+    }
+    for (const w of ((job.result || {}).warnings || [])) {
+      if (!d.dataset.warned) { d.dataset.warned = "1"; const n = toast("Note", null, 0); n.appendChild(el("pre", null, w)); n.onclick = () => n.remove(); }
+    }
+    if (x.phase === "pending" || !x.phase) {
+      $("ln-status").textContent = job.message || "Starting Valheim…"; $("ln-detail").textContent = "";
+    } else if (x.phase === "waiting") {
+      $("ln-status").textContent = "Waiting for Valheim to start…";
+      $("ln-detail").textContent = (x.elapsed > 60) ? "Make sure Steam is running and signed in. It can also just be slow." : "";
+    } else if (x.phase === "starting") {
+      $("ln-status").textContent = "Valheim is starting, loading BepInEx…"; $("ln-detail").textContent = "";
+    } else if (x.phase === "loading") {
+      if (x.total) { bar.className = "bar"; bar.firstChild.style.width = Math.min(99, Math.round(100 * x.loaded / x.total)) + "%";
+        $("ln-status").textContent = "Loading mods… " + x.loaded + " of " + x.total; }
+      else $("ln-status").textContent = x.loaded ? "Loading mods… " + x.loaded : "Loading mods…";
+      $("ln-detail").textContent = stalled ? "Still on " + x.last_mod + "… this one is slow. Open folder → BepInEx/LogOutput.log shows what it's doing." : (x.last_mod || "");
+    }
+    $("ln-errors").textContent = x.errors ? x.errors + " error(s) in the game log so far" : "";
+    if (job.state === "done") {
+      bar.className = "bar"; bar.firstChild.style.width = "100%";
+      $("ln-status").textContent = job.message; $("ln-detail").textContent = "";
+      $("ln-hide").textContent = "Close"; delete d.dataset.warned;
+      setTimeout(() => { if (d.open && !job.result.gave_up) d.close(); }, 5000);
+      refresh();
+      return;
+    }
+    launchTimer = setTimeout(tick, 500);
+  };
+  tick();
+}
+
+const FRAMES = Array.from({ length: 40 }, (_, i) => "/assets/splash/f" + String(i).padStart(2, "0") + ".png");
+let logoTimer = null, logoFrame = 0;
+FRAMES.forEach(src => { const i = new Image(); i.src = src; });  // preload so it doesn't flicker
+function startLogo() { stopLogo(); logoTimer = setInterval(() => { logoFrame = (logoFrame + 1) % FRAMES.length; $("ln-logo").src = FRAMES[logoFrame]; }, 45); }
+function stopLogo() { clearInterval(logoTimer); logoTimer = null; }
+
+// -- adding, updating, removing mods -------------------------------------------------------------
+let addFile = null;
+function setAddFile(f) {
+  addFile = f || null;
+  $("add-fname").textContent = addFile ? addFile.name + " (" + fmtSize(addFile.size) + ")" : "";
+  $("add-ok").textContent = addFile ? "Install zip" : "Find";
+}
+function openAdd(file) {
+  $("add-refs").value = ""; $("add-zip").value = ""; $("add-owner").value = ""; $("add-err").textContent = "";
+  setAddFile(file);
+  if (!$("dlg-add").open) $("dlg-add").showModal();
+  if (!file) $("add-refs").focus();
+}
+$("btn-add").onclick = () => openAdd(null);
+$("add-drop").onclick = () => $("add-zip").click();
+$("add-zip").onchange = () => setAddFile($("add-zip").files[0]);
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+document.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !current) return; e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
+document.addEventListener("dragover", (e) => { if (hasFiles(e) && current) e.preventDefault(); });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  if (!current) { toast("Pick or make a profile first.", "error"); return; }
+  const f = [...e.dataTransfer.files].find(x => x.name.toLowerCase().endsWith(".zip"));
+  if (!f) { toast("That isn't a .zip file.", "error"); return; }
+  openAdd(f);
+});
+$("add-cancel").onclick = () => $("dlg-add").close();
+$("add-ok").onclick = async () => {
+  const btn = $("add-ok"); btn.disabled = true; $("add-err").textContent = "";
+  const file = addFile;
+  try {
+    let plan;
+    if (file) {
+      btn.textContent = "Uploading…";
+      const r = await fetch("/api/" + P(current) + "/upload?owner=" + encodeURIComponent($("add-owner").value.trim()),
+        { method: "POST", headers: { "X-Lynx-Token": TOKEN, "Content-Type": "application/zip" }, body: file });
+      plan = await r.json(); if (!r.ok) throw new Error(plan.error || ("HTTP " + r.status));
+    } else {
+      const refs = $("add-refs").value.split(/\n/).map(x => x.trim()).filter(Boolean);
+      if (!refs.length) throw new Error("Type a mod name or paste a link, or pick a zip.");
+      btn.textContent = "Looking up…";
+      plan = await api("POST", P(current) + "/resolve", { refs });
+    }
+    $("dlg-add").close(); showPlan(plan);
+  } catch (e) { $("add-err").textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = addFile ? "Install zip" : "Find"; }
+};
+
+async function resolveAndPlan(body) {
+  const t = toast("Looking up mods…", null, 0);
+  try { showPlan(await api("POST", P(current) + "/resolve", body)); }
+  catch (e) { toast(e.message, "error"); }
+  finally { t.remove(); }
+}
+
+function showPlan(plan) {
+  const list = $("plan-list"); list.replaceChildren();
+  const n = plan.items.length;
+  $("plan-title").textContent = "Install " + n + " mod" + (n === 1 ? "" : "s") + " into " + current;
+  for (const it of plan.items) {
+    const row = el("div", "it"); const t = el("div", null, it.name + " " + it.version);
+    t.appendChild(el("span", "tag " + (it.backend === "thunderstore" ? "ts" : it.backend === "hexium" ? "hx" : ""), it.site));
+    let what = it.installed ? (it.installed === it.version ? "reinstall" : "update from " + it.installed) : "new";
+    if (it.dependency) what += ", needed by another mod";
+    row.append(t, el("div", "m", what)); list.appendChild(row);
+  }
+  const probs = $("plan-problems"); probs.replaceChildren();
+  for (const p of plan.problems) probs.appendChild(el("li", null, p));
+  $("plan-ok").disabled = !n;
+  $("plan-ok").onclick = async () => {
+    $("dlg-plan").close();
+    try { const r = await api("POST", P(current) + "/install", { plan: plan.plan });
+      watchJob(r.job, "Installing into " + current, async () => { await refresh(); if (tab === "browse") runSearch(true); }); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  $("plan-cancel").onclick = () => $("dlg-plan").close();
+  $("dlg-plan").showModal();
+}
+
+$("btn-updates").onclick = async () => {
+  const btn = $("btn-updates"); btn.disabled = true;
+  try {
+    const r = await api("GET", P(current) + "/updates");
+    const box = $("upd-list"); box.replaceChildren();
+    if (!r.updates.length) { toast("Everything from Thunderstore and Hexium is up to date."); $("updbox").hidden = true; return; }
+    $("upd-title").textContent = r.updates.length + " update" + (r.updates.length === 1 ? "" : "s") + " available";
+    for (const u of r.updates) {
+      const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = true;
+      cb.dataset.ident = u.ident; cb.dataset.backend = u.backend;
+      lab.append(cb, document.createTextNode(u.name + "  " + u.installed + " → " + u.latest));
+      box.appendChild(lab);
+    }
+    $("updbox").hidden = false;
+  } catch (e) { toast(e.message, "error"); }
+  finally { btn.disabled = false; }
+};
+$("upd-close").onclick = () => { $("updbox").hidden = true; };
+$("upd-go").onclick = () => {
+  const mods = [...document.querySelectorAll("#upd-list input:checked")].map(c => ({ ident: c.dataset.ident, backend: c.dataset.backend }));
+  if (!mods.length) { toast("Tick at least one update."); return; }
+  $("updbox").hidden = true; resolveAndPlan({ mods });
+};
+
+async function askRemove(m) {
+  let info;
+  try { info = await api("POST", P(current) + "/uninstall-info", { ident: m.ident }); } catch (e) { toast(e.message, "error"); return; }
+  $("rm-title").textContent = "Uninstall " + m.name + "?";
+  let text = "Its files go to the manager's backup folder. Its config files stay.";
+  if (info.dependents.length) text = "These mods need it and may stop working: " + info.dependents.join(", ") + ". " + text;
+  $("rm-text").textContent = text;
+  const box = $("rm-orphans"); box.replaceChildren();
+  if (info.orphans.length) {
+    box.appendChild(el("div", "m", "Nothing else needs these any more. Remove them too?"));
+    for (const o of info.orphans) { const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.value = o;
+      lab.append(cb, document.createTextNode(" " + o)); box.appendChild(lab); }
+  }
+  $("rm-cancel").onclick = () => $("dlg-remove").close();
+  $("rm-ok").onclick = async () => {
+    const idents = [m.ident, ...[...box.querySelectorAll("input:checked")].map(c => c.value)];
+    $("dlg-remove").close();
+    try { const r = await api("POST", P(current) + "/uninstall", { idents }); toast(r.changes.join(", ")); await showProfile(); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  $("dlg-remove").showModal();
+}
+$("q").oninput = () => detail && renderMods();
+let sortDesc = localStorageGet("lynx.mdir", "") === "1";
+function showDir() {
+  // each sort has a natural first direction (A-Z, newest, largest); the arrow flips it
+  $("mdir").textContent = sortDesc ? "↑" : "↓";
+  $("mdir").title = sortDesc ? "Reversed: click for the normal order" : "Click to reverse the order";
+}
+showDir();
+$("mdir").onclick = () => { sortDesc = !sortDesc; localStorageSet("lynx.mdir", sortDesc ? "1" : ""); showDir(); if (detail) renderMods(); };
+for (const id of ["mshow", "msort"]) {
+  $(id).value = localStorageGet("lynx." + id, $(id).value);
+  $(id).onchange = () => { localStorageSet("lynx." + id, $(id).value); if (detail) renderMods(); };
+}
+$("btn-menu").onclick = () => $("side").classList.toggle("open");
+
+$("btn-import").onclick = async () => {
+  const d = $("dlg-import"), list = $("galelist"); list.replaceChildren(el("div", "empty", "Reading Gale's profiles…"));
+  $("gi-err").textContent = ""; $("gi-name").value = ""; d.showModal();
+  let g;
+  try { g = await api("GET", "gale/profiles"); } catch (e) { $("gi-err").textContent = e.message; return; }
+  list.replaceChildren();
+  if (!g.profiles.length) { list.appendChild(el("div", "empty", g.available ? "Gale has no profiles." : "Couldn't find Gale on this computer.")); return; }
+  for (const p of g.profiles) {
+    const lab = el("label"); const left = el("span"); const r = el("input"); r.type = "radio"; r.name = "gp"; r.value = p.name;
+    r.onchange = () => { $("gi-name").value = uniqueName(p.name); };
+    left.append(r, document.createTextNode(p.name)); lab.append(left, el("span", "m", p.mods + " mods")); list.appendChild(lab);
+  }
+};
+$("gi-cancel").onclick = () => $("dlg-import").close();
+$("gi-ok").onclick = async () => {
+  const pick = document.querySelector("input[name=gp]:checked");
+  if (!pick) { $("gi-err").textContent = "Pick a Gale profile first."; return; }
+  try {
+    const r = await api("POST", "gale/import", { gale: pick.value, name: $("gi-name").value.trim() });
+    $("dlg-import").close();
+    watchJob(r.job, "Importing " + pick.value, (res) => refresh(res.profile));
+  } catch (e) { $("gi-err").textContent = e.message; }
+};
+
+// -- browse -------------------------------------------------------------------------------------
+let tab = "installed", bOffset = 0, bTimer = null, bSeq = 0, catsLoaded = false;
+function showTab(which) {
+  tab = which;
+  $("tab-installed").classList.toggle("on", which === "installed");
+  $("tab-browse").classList.toggle("on", which === "browse");
+  $("tab-configs").classList.toggle("on", which === "configs");
+  $("view-configs").hidden = which !== "configs";
+  $("view-configs").style.display = which === "configs" ? "flex" : "none";
+  if (which === "configs") renderCfgList();
+  $("view-installed").hidden = which !== "installed";
+  $("view-installed").style.display = which === "installed" ? "flex" : "none";
+  $("view-browse").hidden = which !== "browse";
+  $("view-browse").style.display = which === "browse" ? "flex" : "none";
+  if (which === "browse") { loadCats(); runSearch(true); }
+}
+$("tab-installed").onclick = () => showTab("installed");
+$("tab-browse").onclick = () => showTab("browse");
+$("tab-configs").onclick = () => showTab("configs");
+async function loadCats() {
+  if (catsLoaded) return;
+  try {
+    const r = await api("GET", "browse/categories");
+    if (!r.categories.length) return;  // list still downloading: try again next time
+    const sel = $("bcat");
+    for (const c of r.categories) { const o = el("option", null, c.name + " (" + c.count + ")"); o.value = c.name; sel.appendChild(o); }
+    catsLoaded = true;
+  } catch (e) { /* shown by the search */ }
+}
+function fmtCount(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n); }
+function ago(iso) {
+  if (!iso) return ""; const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+  if (s < 86400 * 60) return Math.round(s / 86400) + " days ago"; return Math.round(s / 86400 / 30) + " months ago";
+}
+function siteTag(b) { return el("span", "tag " + (b === "hexium" ? "hx" : "ts"), b === "hexium" ? "Hexium" : "Thunderstore"); }
+function remoteIcon(url) {
+  if (!url) return el("div", "noicon");
+  const img = el("img"); img.loading = "lazy"; img.alt = ""; img.referrerPolicy = "no-referrer";
+  img.onerror = () => img.replaceWith(el("div", "noicon")); img.src = url; return img;
+}
+async function runSearch(reset) {
+  if (reset) bOffset = 0;
+  const seq = ++bSeq;
+  const params = new URLSearchParams({ q: $("bq").value.trim(), source: $("bsource").value, category: $("bcat").value,
+    sort: $("bsort").value, offset: String(bOffset), limit: "40", profile: current || "" });
+  let r;
+  try { r = await api("GET", "browse?" + params); } catch (e) { $("bstat").textContent = e.message; return; }
+  if (seq !== bSeq) return;  // a newer search already started
+  const st = Object.entries(r.status);
+  const loading = st.filter(([, v]) => v.loading).map(([k]) => k === "hexium" ? "Hexium" : "Thunderstore");
+  const errors = st.filter(([, v]) => v.error && !v.mods).map(([k]) => (k === "hexium" ? "Hexium" : "Thunderstore") + " unavailable");
+  const count = st.reduce((n, [, v]) => n + v.mods, 0);
+  const ages = st.map(([, v]) => v.age).filter(a => a != null);
+  const age = ages.length ? Math.max(...ages) : null;
+  const ageText = age == null ? "" : " · list from " + (age < 90 ? "just now" : age < 5400 ? Math.round(age / 60) + " min ago" : Math.round(age / 3600) + " h ago");
+  $("bstat").textContent = (loading.length ? "Downloading the mod list from " + loading.join(" and ") + "… " : "") +
+    (count ? r.total.toLocaleString() + " of " + count.toLocaleString() + " mods" + ageText : "") + (errors.length ? " · " + errors.join(", ") : "");
+  const box = $("bresults");
+  if (reset) box.replaceChildren();
+  const old = box.querySelector(".more"); if (old) old.remove();
+  for (const e of r.items) box.appendChild(pkgRow(e));
+  if (reset && !r.items.length) box.appendChild(el("div", "empty", count ? "No mods match." : "Getting the mod list…"));
+  if (r.offset + r.items.length < r.total) {
+    const more = el("button", "more", "Show more"); more.onclick = () => { bOffset = r.offset + r.items.length; runSearch(false); };
+    box.appendChild(more);
+  }
+  if (loading.length && !count) { clearTimeout(bTimer); bTimer = setTimeout(() => { if (tab === "browse") { loadCats(); runSearch(true); } }, 2000); }
+}
+function siteName(b) { return b === "hexium" ? "Hexium" : "Thunderstore"; }
+function pkgActions(e) {
+  const acts = [];
+  if (e.installed) {
+    const upd = e.sites.find(x => x.update);
+    if (upd) acts.push({ label: "Update to " + upd.v + " from " + siteName(upd.b), primary: true, run: () => installFrom(e, upd.b) });
+    else acts.push({ label: "Installed", installed: true, disabled: true });
+    for (const x of e.sites) if (x.b !== e.installed_from && !x.update)
+      acts.push({ label: "Switch to " + siteName(x.b) + " " + x.v, run: () => installFrom(e, x.b) });
+  } else if (e.sites.length === 1) {
+    acts.push({ label: "Install", primary: true, run: () => installFrom(e, e.sites[0].b) });
+  } else {
+    for (const x of e.sites) acts.push({ label: siteName(x.b) + " " + x.v, primary: x.b === e.rec, run: () => installFrom(e, x.b) });
+  }
+  return acts;
+}
+function installFrom(e, backend) { resolveAndPlan({ mods: [{ ident: e.id, backend }] }); }
+let openPkgId = null;
+function pkgRow(e) {
+  const frag = document.createDocumentFragment();
+  const row = el("div", "mod pkg");
+  row.appendChild(remoteIcon(e.i));
+  const mid = el("div"); const t = el("div", "t", e.n.replace(/_/g, " "));
+  for (const x of e.sites) t.appendChild(siteTag(x.b));
+  if (e.sites.some(x => x.dep)) t.appendChild(el("span", "tag off", "deprecated"));
+  mid.append(t, el("div", "d", "by " + e.o + " · " + e.d));
+  const right = el("div", "r"); right.append(el("div", "v", e.installed ? "have " + e.installed : e.v), el("div", "dl", "⬇ " + fmtCount(e.dl) + " · " + ago(e.u)));
+  const acts = el("div", "acts");
+  for (const a of pkgActions(e)) {
+    const b = el("button", a.primary ? "primary" : a.installed ? "installed" : null, a.label); b.disabled = !!a.disabled;
+    b.onclick = (ev) => { ev.stopPropagation(); a.run(); }; acts.appendChild(b);
+  }
+  row.append(mid, right, acts);
+  row.onclick = () => {
+    const was = openPkgId === e.id; openPkgId = was ? null : e.id;
+    document.querySelectorAll("#bresults .drawer").forEach(x => x.remove());
+    document.querySelectorAll("#bresults .mod.open").forEach(x => x.classList.remove("open"));
+    if (!was) { row.classList.add("open"); row.after(pkgDrawer(e)); }
+  };
+  row.oncontextmenu = (ev) => {
+    ev.preventDefault();
+    const items = pkgActions(e).filter(a => !a.installed).map(a => ({ label: a.label.startsWith("Install") || a.label.startsWith("Update") || a.label.startsWith("Switch") ? a.label : "Install from " + a.label, run: a.run }));
+    for (const x of e.sites) items.push({ label: "Open page on " + siteName(x.b), run: () => openPage(x.url) });
+    showCtx(ev, items);
+  };
+  frag.appendChild(row);
+  if (openPkgId === e.id) { row.classList.add("open"); frag.appendChild(pkgDrawer(e)); }
+  return frag;
+}
+function pkgDrawer(e) {
+  const d = el("div", "drawer");
+  d.appendChild(el("p", "desc2", e.d || "No description."));
+  if (e.c.length) { const cats = el("div", "cats"); for (const c of e.c) cats.appendChild(el("span", "tag", c)); d.appendChild(cats); }
+  const deps = (e.deps || []).map(depIdent).filter(x => x !== BEPINEX);
+  if (deps.length) { const f = el("div", "facts2"); f.append(el("b", null, "Needs: "), document.createTextNode(deps.map(x => x.split("-").slice(1).join("-").replace(/_/g, " ")).join(", "))); d.appendChild(f); }
+  for (const x of e.sites) {
+    const line = el("div", "site"); line.appendChild(siteTag(x.b));
+    line.appendChild(document.createTextNode(x.v + " · updated " + ago(x.u) + " · ⬇ " + x.dl.toLocaleString() + (x.size ? " · " + fmtSize(x.size) : "")));
+    const a = el("a", null, "Open page"); a.onclick = (ev) => { ev.stopPropagation(); openPage(x.url); };
+    line.appendChild(a); d.appendChild(line);
+  }
+  if (e.installed) { const f = el("div", "facts2"); f.append(el("b", null, "Installed: "), document.createTextNode(e.installed + " from " + (e.installed_from ? siteName(e.installed_from) : "a local zip"))); d.appendChild(f); }
+  return d;
+}
+$("bq").oninput = () => { clearTimeout(bTimer); bTimer = setTimeout(() => runSearch(true), 250); };
+for (const id of ["bsource", "bcat", "bsort"]) $(id).onchange = () => runSearch(true);
+$("brefresh").onclick = async () => {
+  const btn = $("brefresh"); btn.disabled = true; btn.textContent = "Refreshing…";
+  try {
+    await api("POST", "browse/refresh", {});
+    for (let i = 0; i < 300; i++) {  // up to 5 minutes
+      const r = await api("GET", "browse/categories");
+      const st = Object.entries(r.status);
+      const busy = st.filter(([, v]) => v.loading).map(([k]) => siteName(k));
+      $("bstat").textContent = busy.length ? "Downloading the mod list from " + busy.join(" and ") + "…" : $("bstat").textContent;
+      if (!busy.length) {
+        const errs = st.filter(([, v]) => v.error).map(([k, v]) => siteName(k) + ": " + v.error);
+        const n = st.reduce((a, [, v]) => a + v.mods, 0);
+        if (errs.length) toast("Couldn't refresh: " + errs.join("; "), "error"); else toast("Mod list updated: " + n.toLocaleString() + " mods.");
+        catsLoaded = false; loadCats(); runSearch(true);
+        break;
+      }
+      await new Promise(res => setTimeout(res, 1000));
+    }
+  } catch (e) { toast(e.message, "error"); }
+  finally { btn.disabled = false; btn.textContent = "Refresh list"; }
+};
+
+// -- versions and pinning ---------------------------------------------------------------------------
+async function showVersions(m) {
+  let r;
+  try { r = await api("GET", P(current) + "/versions?" + new URLSearchParams({ ident: m.ident, backend: m.backend || "" })); }
+  catch (e) { toast(e.message, "error"); return; }
+  $("vs-title").textContent = m.name + ": versions on " + siteName(r.backend);
+  const list = $("vs-list"); list.replaceChildren();
+  r.versions.forEach((v, i) => {
+    const row = el("div", "vsrow"); const left = el("div");
+    left.append(el("div", null, v.version + (i === 0 ? "  (newest)" : "")), el("div", "m", v.date ? new Date(v.date).toLocaleDateString() : ""));
+    let b;
+    if (v.version === r.installed) { b = el("button", null, "Installed"); b.disabled = true; }
+    else { b = el("button", i === 0 ? "primary" : null, i === 0 ? "Install newest" : "Install this");
+      b.onclick = () => { $("dlg-versions").close(); resolveAndPlan({ mods: [{ ident: r.ident, backend: r.backend, version: v.version }] }); }; }
+    row.append(left, b); list.appendChild(row);
+  });
+  $("vs-close").onclick = () => $("dlg-versions").close();
+  $("dlg-versions").showModal();
+}
+async function setPinned(m, pinned) {
+  try { await api("POST", P(current) + "/pin", { ident: m.ident, pinned }); toast(m.name + (pinned ? " pinned at " + m.version + "." : " unpinned: updates will show again.")); await showProfile(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+// -- configs ---------------------------------------------------------------------------------------
+function configsFor(m) { return cfgFiles.filter(f => f.mod && f.mod.toLowerCase() === m.ident.toLowerCase()); }
+function renderCfgList() {
+  const q = $("cq").value.trim().toLowerCase();
+  const box = $("cfiles"); box.replaceChildren();
+  const files = cfgFiles.filter(f => !q || (f.path + " " + (f.mod_name || "")).toLowerCase().includes(q));
+  for (const f of files) {
+    const b = el("button", "cfile" + (f.path === cfgFile ? " sel" : ""));
+    b.append(el("div", "n", f.path), el("div", "m", (f.mod_name ? f.mod_name + " · " : "") + fmtSize(f.size)));
+    b.onclick = () => openConfig(f.path);
+    box.appendChild(b);
+  }
+  if (!files.length) box.appendChild(el("div", "empty", cfgFiles.length ? "No files match." : "No config files yet. Mods create theirs the first time the game runs."));
+}
+$("cq").oninput = renderCfgList;
+let cfgData = null, cfgChanges = {}, cfgRaw = false;
+async function openConfig(path) {
+  if (Object.keys(cfgChanges).length && !confirm("Discard your unsaved changes to " + cfgFile + "?")) return;
+  if (tab !== "configs") showTab("configs");
+  cfgFile = path; cfgChanges = {}; cfgRaw = false;
+  renderCfgList();
+  try { cfgData = await api("GET", P(current) + "/config?" + new URLSearchParams({ path })); }
+  catch (e) { $("cedit").replaceChildren(el("div", "empty", e.message)); return; }
+  renderConfig();
+}
+function renderConfig() {
+  const box = $("cedit"); box.replaceChildren();
+  const bar = el("div", "cfgbar");
+  const n = Object.keys(cfgChanges).length;
+  const save = el("button", "primary", "Save"); save.disabled = !n && !cfgRaw;
+  const revert = el("button", null, "Revert"); revert.disabled = !n;
+  const raw = el("button", null, cfgRaw ? "Settings view" : "Edit as text"); raw.hidden = !cfgData.cfg;
+  bar.append(el("div", "fn", cfgData.path), el("span", "dirty", n ? n + " unsaved change" + (n === 1 ? "" : "s") : ""), raw, revert, save);
+  box.appendChild(bar);
+  revert.onclick = () => { cfgChanges = {}; renderConfig(); };
+  raw.onclick = () => { if (n && !confirm("Switching views drops your unsaved changes. Go on?")) return; cfgChanges = {}; cfgRaw = !cfgRaw; renderConfig(); };
+  if (!cfgData.cfg || cfgRaw) {
+    const ta = el("textarea", "rawtext"); ta.value = cfgData.text; ta.spellcheck = false;
+    ta.oninput = () => { save.disabled = false; };
+    box.appendChild(ta);
+    save.disabled = true;
+    save.onclick = () => saveConfig({ path: cfgData.path, text: ta.value });
+    return;
+  }
+  save.onclick = () => saveConfig({ path: cfgData.path, values: Object.values(cfgChanges) });
+  if (cfgData.header.length) box.appendChild(el("div", "facts", cfgData.header.join(" · ")));
+  for (const sec of cfgData.sections) {
+    const sd = el("div", "csec"); sd.appendChild(el("h4", null, sec.name));
+    for (const e of sec.entries) sd.appendChild(cfgEntry(sec.name, e));
+    box.appendChild(sd);
+  }
+  if (!cfgData.sections.length) box.appendChild(el("div", "empty", "No settings in this file."));
+}
+function cfgEntry(section, e) {
+  const id = section + "\u0000" + e.key;
+  const value = id in cfgChanges ? cfgChanges[id].value : e.value;
+  const row = el("div", "centry");
+  const left = el("div"); const k = el("div", "k" + (id in cfgChanges ? " changed" : ""), e.key);
+  left.appendChild(k);
+  if (e.description) left.appendChild(el("div", "ds", e.description));
+  if (e.default != null) {
+    const df = el("div", "df", "Default: " + e.default + " ");
+    if (value !== e.default) { const a = el("a", null, "reset"); a.onclick = () => change(e.default, true); df.appendChild(a); }
+    left.appendChild(df);
+  }
+  function change(v, rerender) {
+    if (v === e.value) delete cfgChanges[id]; else cfgChanges[id] = { section, key: e.key, value: v };
+    if (rerender) renderConfig(); else { k.classList.toggle("changed", id in cfgChanges); updateBar(); }
+  }
+  const ctl = el("div", "ctl");
+  if (e.kind === "bool") {
+    const on = value.toLowerCase() === "true";
+    const sw = el("button", "switch" + (on ? " on" : "")); sw.setAttribute("aria-label", e.key);
+    sw.onclick = () => change(on ? "false" : "true", true); ctl.appendChild(sw);
+  } else if (e.kind === "enum") {
+    const sel = el("select"); for (const c of e.choices) { const o = el("option", null, c); o.value = c; sel.appendChild(o); }
+    if (!e.choices.includes(value)) { const o = el("option", null, value); o.value = value; sel.prepend(o); }
+    sel.value = value; sel.onchange = () => change(sel.value, true); ctl.appendChild(sel);
+  } else if (e.kind === "flags") {
+    const set = new Set(value.split(",").map(x => x.trim()).filter(Boolean)); const fs = el("div", "flagset");
+    for (const c of e.choices) { const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = set.has(c);
+      cb.onchange = () => { cb.checked ? set.add(c) : set.delete(c); change(e.choices.filter(x => set.has(x)).join(", ") || "None", false); };
+      lab.append(cb, document.createTextNode(" " + c)); fs.appendChild(lab); }
+    ctl.appendChild(fs);
+  } else if ((e.kind === "int" || e.kind === "float") && e.min != null && e.max != null) {
+    const step = e.kind === "int" ? 1 : (e.max - e.min) / 100 || 0.01;
+    const r = el("input"); r.type = "range"; r.min = e.min; r.max = e.max; r.step = step; r.value = value;
+    const num = el("input"); num.type = "number"; num.min = e.min; num.max = e.max; num.step = e.kind === "int" ? 1 : "any"; num.value = value;
+    r.oninput = () => { num.value = r.value; change(r.value, false); };
+    num.onchange = () => { r.value = num.value; change(num.value, false); };
+    ctl.append(r, num);
+  } else {
+    const t = el("input"); t.type = "text"; t.value = value; t.spellcheck = false;
+    if (e.kind === "int" || e.kind === "float") t.inputMode = "decimal";
+    t.oninput = () => change(t.value, false); ctl.appendChild(t);
+  }
+  row.append(left, ctl);
+  return row;
+}
+function updateBar() {
+  const n = Object.keys(cfgChanges).length; const bar = $("cedit").querySelector(".cfgbar");
+  if (!bar) return;
+  bar.querySelector(".dirty").textContent = n ? n + " unsaved change" + (n === 1 ? "" : "s") : "";
+  bar.querySelector(".primary").disabled = !n;
+  [...bar.querySelectorAll("button")].find(b => b.textContent === "Revert").disabled = !n;
+}
+async function saveConfig(body) {
+  try {
+    cfgData = await api("POST", P(current) + "/config", body);
+    cfgChanges = {}; toast("Saved " + cfgData.path + ". The old version is in the backup folder.");
+    renderConfig();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// -- publish & server ------------------------------------------------------------------------------
+const PUB_GROUPS = [
+  ["Modpack", [["check", "Check publish"], ["publish", "Publish", "Publish the modpack to friends now?"]]],
+  ["Server mods", [["server-check", "Check server update"], ["server-push", "Update server", "Copy the changed mods to the server now?"]]],
+  ["Restart", [["restart-empty", "When empty"], ["restart-now", "Now", "now"], ["restart-status", "Status"], ["restart-cancel", "Cancel"]]],
+];
+let page = "profile", pubRunning = null;
+function showPage(which) {
+  page = which;
+  $("page-profile").style.display = which === "profile" ? "flex" : "none";
+  for (const name of ["publish", "settings"]) {
+    $("page-" + name).hidden = which !== name;
+    $("page-" + name).style.display = which === name ? "flex" : "none";
+    $("btn-" + name).classList.toggle("primary", which === name);
+  }
+  if (which === "publish") loadPublish();
+  if (which === "settings") loadSettings();
+}
+$("btn-settings").onclick = () => { $("side").classList.remove("open"); showPage(page === "settings" ? "profile" : "settings"); };
+$("btn-menu3").onclick = () => $("side").classList.toggle("open");
+$("btn-publish").onclick = () => { $("side").classList.remove("open"); showPage(page === "publish" ? "profile" : "publish"); };
+$("btn-menu2").onclick = () => $("side").classList.toggle("open");
+$("log-clear").onclick = () => { $("pub-log").textContent = ""; };
+$("log-copy").onclick = async () => {
+  const text = $("pub-log").textContent;
+  if (!text) { toast("Nothing to copy yet."); return; }
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {  // older webviews: select it and use the old copy command
+    const r = document.createRange(); r.selectNodeContents($("pub-log"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand("copy"); sel.removeAllRanges();
+  }
+  toast("Copied the output.");
+};
+async function loadPublish() {
+  $("pub-status").textContent = "Checking the server…";
+  try { pubState = await api("GET", "publish"); } catch (e) { $("pub-status").textContent = e.message; return; }
+  const st = pubState;
+  $("pubbadge").hidden = !(st.managed_profile && st.managed_profile === current);
+  const groups = $("pub-groups"); groups.replaceChildren(); $("pub-switch").replaceChildren();
+  if (!st.configured) {
+    $("pub-status").textContent = st.error || "Publishing isn't set up on this computer.";
+    $("pub-source").textContent = "Settings file: " + st.config + " (copy publish.example.toml there).";
+    return;
+  }
+  $("pub-status").textContent = (st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "");
+  $("pub-source").textContent = "Friends get " + st.name + " from " +
+    (st.managed_profile ? "the manager profile " + st.managed_profile : st.gale_source ? "the Gale profile " + st.gale_source + " (not a manager profile yet)" : st.source) + " → " + st.dest;
+  if (current && st.managed_profile !== current) {
+    const b = el("button", null, "Publish " + current + " instead…");
+    b.onclick = () => confirmBox("Publish " + current + " instead?",
+      "publish.toml will point at this profile (the old file is kept as publish.toml.bak). Nothing is sent until you press Publish.", "Switch",
+      async () => { await unlocked(); await api("POST", P(current) + "/make-published", {}); toast("publish.toml now points at " + current + "."); await loadPublish(); refresh(); });
+    $("pub-switch").appendChild(b);
+  }
+  for (const [label, acts] of PUB_GROUPS) {
+    if (label !== "Modpack" && !st.server) continue;
+    if (label === "Restart" && !st.restart) continue;
+    const g = el("div", "g"); g.appendChild(el("span", "lbl", label));
+    for (const [action, text, confirmText] of acts) {
+      const b = el("button", action === "publish" ? "primary" : null, text); b.dataset.pub = "1";
+      b.disabled = !!pubRunning || !!st.running;
+      b.onclick = () => pubRun(action, text, confirmText);
+      g.appendChild(b);
+    }
+    groups.appendChild(g);
+  }
+  if (st.running && !pubRunning) followPub(st.running, "");
+}
+async function unlocked() {
+  if (!pubState || pubState.unlocked) return;
+  const pin = prompt("Server tools PIN:");
+  if (pin == null) throw new Error("Cancelled.");
+  await api("POST", "publish/unlock", { pin });
+  pubState.unlocked = true;
+}
+async function pubRun(action, text, confirmText) {
+  if (confirmText === "now") {
+    const s = pubState.status;
+    confirmText = (s && s.online && s.players ? s.players + " player(s) are on and will be disconnected. " : "") + "Restart the server now?";
+  }
+  const go = async () => {
+    try { await unlocked(); const r = await api("POST", "publish/run", { action }); followPub(r.job, text, action); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  if (confirmText) confirmBox(text, confirmText, text, go); else go();
+}
+function followPub(id, text, action) {
+  pubRunning = id;
+  document.querySelectorAll("[data-pub]").forEach(b => b.disabled = true);
+  const log = $("pub-log"); if (text) log.textContent += (log.textContent ? "\n" : "");
+  let since = 0;
+  const tick = async () => {
+    let job;
+    try { job = await api("GET", "jobs/" + id + "?since=" + since); } catch (e) { setTimeout(tick, 1000); return; }
+    if (job.log.length) { log.textContent += job.log.join("\n") + "\n"; since = job.log_total; log.scrollTop = log.scrollHeight; }
+    if (job.state === "running") { setTimeout(tick, 400); return; }
+    pubRunning = null;
+    if (job.state === "error") toast(job.message, "error");
+    loadPublish();
+    if (job.state === "done" && job.result.server_changed)
+      confirmBox("Restart the server?", "The server's mods changed. Restart it once nobody's on?", "Restart when empty", () => pubRun("restart-empty", "Restart when empty"));
+  };
+  tick();
+}
+
+// -- settings: phone access ----------------------------------------------------------------------
+async function loadSettings() {
+  const body = $("set-body"); body.replaceChildren(el("div", "empty", "Loading…"));
+  let st;
+  try { st = await api("GET", "settings"); } catch (e) { body.replaceChildren(el("div", "empty", e.message)); return; }
+  body.replaceChildren();
+  const r = st.remote, ts = st.tailscale;
+  const card = (title, text) => { const c = el("div", "card"); c.append(el("h3", null, title)); if (text) c.append(el("p", null, text)); body.appendChild(c); return c; };
+
+  const phone = card("Phone access", "Use the manager from your phone over Tailscale: browse, install, update, publish and restart the server. Only devices in your tailnet can reach it, and they need the password.");
+  if (st.is_remote) {
+    phone.append(el("div", "line ok", "You're connected from another device."));
+    const out = el("button", null, "Sign out of this device");
+    out.onclick = async () => { await fetch("/logout", { method: "POST", headers: { "X-Lynx-Token": TOKEN } }); location.replace("/login"); };
+    phone.append(out);
+    phone.append(el("p", null, "Phone access settings can only be changed on the computer itself."));
+    return;
+  }
+  const tsLine = el("div", "line " + (ts.ip ? "ok" : "bad"),
+    ts.ip ? "Tailscale: running on " + ts.ip + (ts.names[0] ? " (" + ts.names[0] + ")" : "") : ts.installed ? "Tailscale is installed but not running." : "Tailscale isn't installed on this computer.");
+  phone.append(tsLine);
+
+  // password
+  const pwLine = el("div", "line"); const pw = el("input"); pw.type = "password"; pw.autocomplete = "new-password";
+  pw.placeholder = r.has_password ? "New password (signs every device out)" : "Choose a password (8+ characters)";
+  const pwBtn = el("button", null, r.has_password ? "Change password" : "Set password");
+  pwBtn.onclick = async () => {
+    try { await api("POST", "settings/password", { password: pw.value }); toast(r.has_password ? "Password changed. Devices need to sign in again." : "Password set."); loadSettings(); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  pwLine.append(pw, pwBtn); phone.append(pwLine);
+
+  // on/off
+  const onLine = el("div", "line");
+  const sw = el("button", "switch" + (r.enabled ? " on" : "")); sw.disabled = !r.has_password;
+  sw.onclick = async () => {
+    sw.disabled = true;
+    try { await api("POST", "settings/remote", { enabled: !r.enabled }); loadSettings(); } catch (e) { toast(e.message, "error"); sw.disabled = false; }
+  };
+  onLine.append(sw, el("span", null, r.enabled ? "On" : r.has_password ? "Off" : "Off (set a password first)"));
+  phone.append(onLine);
+  if (r.enabled) {
+    if (r.listening) {
+      phone.append(el("p", null, "With Tailscale connected on your phone, scan one of these with the camera:"));
+      const qrs = el("div", "qrs");
+      for (const a of r.addresses) {
+        const box = el("div", "qr"); const img = el("img"); img.alt = "QR code for " + a;
+        img.onerror = () => img.replaceWith(el("div", "empty", "Couldn't draw the QR code. Close every manager window and open it again, so the updated version is the one running."));
+        img.src = "/api/qr?" + new URLSearchParams({ text: a, t: TOKEN });
+        const kind = a.startsWith("https://") ? "HTTPS (via tailscale serve): can be installed as an app"
+          : /^http:\/\/\d/.test(a) ? "Tailscale IP" : "Tailscale name (MagicDNS)";
+        const c = el("button", null, "Copy link");
+        c.onclick = async () => { try { await navigator.clipboard.writeText(a); toast("Copied."); } catch (e) { toast(a); } };
+        const key = "lynx.qrhide." + kind.split(" ")[0] + (a.startsWith("https") ? "s" : "");
+        const hide = el("button", null);
+        const apply = () => { const hidden = localStorageGet(key, "") === "1"; img.hidden = hidden; box.classList.toggle("folded", hidden); hide.textContent = hidden ? "Show QR" : "Hide"; };
+        hide.onclick = () => { localStorageSet(key, localStorageGet(key, "") === "1" ? "" : "1"); apply(); };
+        const btns = el("div", "qrbtns"); btns.append(c, hide);
+        box.append(img, el("span", "addr", a), el("div", "kind", kind), btns); qrs.appendChild(box);
+        apply();
+      }
+      phone.append(qrs);
+      const tip = el("p");
+      if (r.addresses.some(a => a.startsWith("https://"))) tip.textContent = "On the HTTPS link, Chrome's menu offers \u201cInstall app\u201d: it then shows up in your app drawer like any other app, with the lynx icon, whatever launcher you use.";
+      else { tip.append("For a real app icon in your app drawer (works with any launcher), give it HTTPS through Tailscale: run ");
+        tip.append(el("code", null, "tailscale serve --bg --https=443 http://" + (ts.ip || "TAILSCALE-IP") + ":" + r.port));
+        tip.append(" once (HTTPS certificates must be on in your tailnet's DNS settings), reopen this page, and use the HTTPS code. Otherwise any shortcut app that opens a link works, like HTTP Shortcuts' \u201cBrowser shortcut\u201d."); }
+      phone.append(tip);
+    } else {
+      phone.append(el("div", "line bad", r.error || "Starting…"));
+    }
+  }
+
+  // background
+  const bg = card("Keep running in the background", "Without this, phone access only works while the manager window is open. With it, a small background service starts the manager when you log in, and takes over when you close the window.");
+  if (!st.service.supported) bg.append(el("div", "line bad", "Not available on this system yet (it uses systemd on Linux)."));
+  else {
+    const l = el("div", "line"); const s2 = el("button", "switch" + (st.service.enabled ? " on" : ""));
+    s2.onclick = async () => {
+      s2.disabled = true;
+      try { await api("POST", "settings/service", { enabled: !st.service.enabled }); loadSettings(); } catch (e) { toast(e.message, "error"); s2.disabled = false; }
+    };
+    l.append(s2, el("span", null, st.service.enabled ? (st.service.active ? "On (running now)" : "On (starts at login, or when you close this window)") : "Off"));
+    bg.append(l);
+  }
+
+  // devices
+  const dev = card("Signed-in devices", st.sessions.length ? "" : "None yet.");
+  for (const x of st.sessions) dev.append(el("div", "sess", x.device + " · last used " + (x.seen ? new Date(x.seen * 1000).toLocaleString() : "?")));
+  if (st.sessions.length) {
+    const b = el("button", "danger", "Sign out all devices");
+    b.onclick = () => confirmBox("Sign out all devices?", "They'll need the password again.", "Sign out", async () => { await api("POST", "settings/sessions-clear", {}); loadSettings(); });
+    dev.append(b);
+  }
+}
+
+// From a phone, buttons that act on the PC's desktop don't make sense
+if (!LOCAL) {
+  for (const id of ["btn-open", "btn-game"]) $(id).hidden = true;
+  $("btn-launch").textContent = "Launch on PC";
+}
+
+// load the publish state quietly so the "published to friends" badge shows
+api("GET", "publish").then(st => { pubState = st; $("pubbadge").hidden = !(st.managed_profile && st.managed_profile === current); if (st.managed_profile) refresh(); }).catch(() => {});
+
+refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 0));
+</script>
+</body>
+</html>

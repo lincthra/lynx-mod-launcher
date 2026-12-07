@@ -206,6 +206,7 @@ class LauncherWindow:
         self.is_publisher = publisher_config_path().is_file()
         if self.is_publisher:  # Michael's PC only: publish / server update / restarts
             ttk.Button(left, text="Server tools", command=self.open_server_tools).grid(row=0, column=1, padx=(8, 0))
+            ttk.Button(left, text="Manager", command=self.open_manager).grid(row=0, column=2, padx=(8, 0))
         self.retry_btn = ttk.Button(frm, text="Check again", command=self.start_sync, state="disabled")
         self.retry_btn.grid(row=4, column=1, sticky="e", padx=8)
         self.launch_btn = ttk.Button(frm, text="Launch", style="Accent.TButton", command=self.on_launch, state="disabled")
@@ -417,6 +418,23 @@ class LauncherWindow:
 
     def server_restarted(self) -> None:
         self.srv_fast_until = time.monotonic() + 600
+
+    def open_manager(self) -> None:
+        """Start the mod manager (its own process: the web window wants the main thread too)."""
+        from . import restarter
+
+        cmd = ([sys.executable, "--lynx-manager"] if getattr(sys, "frozen", False)
+               else [sys.executable, "-m", "lynxlauncher.manager_app"])
+        try:
+            kwargs: dict = {"env": restarter.child_env(), "stdin": subprocess.DEVNULL,
+                            "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kwargs["start_new_session"] = True
+            subprocess.Popen(cmd, **kwargs)
+        except OSError as e:
+            messagebox.showerror(APP_NAME, f"Couldn't start the manager: {e}", parent=self.root)
 
     def open_server_tools(self) -> None:
         if self.tools is not None and self.tools.alive():

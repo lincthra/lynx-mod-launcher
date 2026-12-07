@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14181c">
+<title>Lynx Mod Manager — sign in</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/lynx-192.png">
+<link rel="apple-touch-icon" href="/assets/icons/lynx-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #14181c; color: #e8ece6; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
+  form { width: min(340px, 100%); text-align: center; }
+  img { width: 96px; height: 96px; }
+  h1 { font-size: 20px; margin: 8px 0 20px; }
+  input { width: 100%; box-sizing: border-box; background: #0e1114; color: inherit; border: 1px solid #2c343b; border-radius: 8px; padding: 12px; font: inherit; }
+  input:focus { outline: 2px solid #44ab38; outline-offset: -1px; }
+  button { width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: 8px; background: #44ab38; color: #0c1a0a; font: inherit; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  .err { color: #d0584a; min-height: 1.4em; margin-top: 10px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <form id="f">
+    <img src="/assets/icons/lynx-192.png" alt="">
+    <h1>Lynx Mod Manager</h1>
+    <input type="password" id="pw" placeholder="Password" autocomplete="current-password" autofocus required>
+    <button id="go">Sign in</button>
+    <div class="err" id="err"></div>
+  </form>
+</main>
+<script>
+document.getElementById("f").onsubmit = async (e) => {
+  e.preventDefault();
+  const go = document.getElementById("go"), err = document.getElementById("err");
+  go.disabled = true; err.textContent = "";
+  try {
+    const r = await fetch("/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: document.getElementById("pw").value }) });
+    if (r.ok) { location.replace("/"); return; }
+    const d = await r.json().catch(() => ({}));
+    err.textContent = d.error || ("Couldn't sign in (" + r.status + ")");
+  } catch (x) { err.textContent = "Couldn't reach the manager."; }
+  go.disabled = false;
+};
+</script>
+</body>
+</html>

@@ -205,6 +205,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import publisher
 
         return publisher.main(args_in[1:])
+    if args_in[:1] == ["--lynx-manager"]:  # the frozen exe doubling as lynx-manager
+        from . import manager_app
+
+        return manager_app.main(args_in[1:])
     ap = argparse.ArgumentParser(prog="LynxModLauncher", description=f"{APP_NAME} {__version__}")
     ap.add_argument("--manifest-url", help="override the built-in manifest URL")
     ap.add_argument("--game-dir", type=Path, help="Valheim folder (skips Steam detection)")

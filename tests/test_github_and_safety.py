@@ -202,3 +202,24 @@ def test_broken_asset_left_by_an_earlier_failed_publish_is_replaced(fake_gh, gal
     assert (rel / f"objects-{victim.sha256[0]}" / victim.sha256).stat().st_size == victim.size
     r = sync(tmp_path / "client", publisher.github_manifest_url("lynx/modpack"))
     assert r.ok
+
+
+def test_manifest_diff_reports_removed_file():
+    from lynxlauncher.manifest import Manifest
+    from lynxlauncher.publisher import manifest_diff
+    def m(files):
+        return Manifest.from_json(__import__("json").dumps({
+            "schema": 1, "name": "x", "version": "v",
+            "files": [{"path": p, "sha256": h, "size": 1} for p, h in files]}))
+    old = m([("a.dll", "1" * 64), ("pov.dll", "2" * 64), ("c.cfg", "3" * 64)])
+    new = m([("a.dll", "1" * 64), ("c.cfg", "4" * 64), ("d.dll", "5" * 64)])
+    assert manifest_diff(old, new) == (["d.dll"], ["c.cfg"], ["pov.dll"])
+
+
+def test_manager_and_lmf_files_never_published():
+    from lynxlauncher.publisher import DEFAULT_EXCLUDE
+    from lynxlauncher.sync import PathMatcher
+
+    m = PathMatcher(DEFAULT_EXCLUDE)
+    assert m.matches("profile.json") and m.matches("BepInEx/LMF_ShutdownReport.txt")
+    assert not m.matches("BepInEx/plugins/A-B/profile.json")  # only the profile's own, at the top

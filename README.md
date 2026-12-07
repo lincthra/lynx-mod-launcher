@@ -181,6 +181,96 @@ the end. Shortcuts start in your home folder, so the script links the project's 
 - The server push leaves extra server files alone unless `delete = true`. Restart the server
   afterwards.
 
+### Gale's shared files
+
+Gale hard-links mod files from its download cache into every profile, so one file on disk
+can belong to several profiles. If it gets rewritten in place, all of them change. Every
+publish and Check compares each mod DLL in the profile with Gale's download of the version
+Gale lists, and with other versions of that mod in the cache and in other profiles. When
+something looks wrong it prints a WARNING and still publishes. To fix it: close Gale, delete
+`cache/<Owner-Mod>/<version>` in Gale's data folder, and reinstall the mod in the profile.
+
+## Mod manager (work in progress)
+
+`lynx-manager`, or the **Manager** button next to Server tools, opens the mod manager that
+will replace Gale. Phase 1 covers:
+
+- **Profiles**: list, create, clone, rename and delete them. Deleted profiles go to
+  `profiles-trash/` next to `profiles/` in the launcher's data folder.
+- **Import from Gale**: copies a Gale profile once. Gale's copy isn't touched.
+- **Mod list**: every mod with its version, description and icon. Mod folders that aren't
+  in the list are flagged "untracked".
+- **Launch**: starts the game with any profile, the same way the launcher does, and follows
+  BepInEx's log to show which mod is loading, like the launcher's splash screen.
+- **Add mods**: by Owner-Name or a Thunderstore/Hexium link. Dependencies that are missing
+  or too old are added, and you confirm the list first. You can also install a
+  Thunderstore-style zip you built. A newer build of the same mod replaces the old one and
+  keeps its owner name.
+- **Updates**: check every Thunderstore/Hexium mod and update the ones you tick.
+- **Browse**: search all of Thunderstore and Hexium by name, author, description or
+  category, sorted by downloads, last update, newest, rating or name. The catalogue is
+  cached in `<data>/cache/` and refreshed in the background when it's over an hour old.
+  Dropping a mod zip anywhere on the window installs it.
+- **Enable/disable**: renames every file in the mod's folders to `<name>.old` and back,
+  the same way Gale does.
+- **Uninstall**: warns about mods that depend on it and offers to remove dependencies that
+  nothing else needs. BepInExPack can't be removed or disabled.
+
+- **Versions**: right-click a mod and choose "Install another version…" to roll back, or
+  forward, to any version on its site. Choosing an older one pins the mod: update checks
+  skip it until you unpin it (also in the right-click menu).
+- **Configs**: the Configs tab lists every file in `BepInEx/config`, with the mod it
+  probably belongs to. `.cfg` files open as settings with the right control for each:
+  switches, dropdowns, checkboxes for flag lists, sliders for ranges. Each setting shows
+  its description and default and can be reset. Only the changed lines are rewritten. Any
+  file can also be edited as plain text. The previous version is kept in
+  `mod-backups/<profile>/configs/`.
+- **Publish & server**: the same actions as the launcher's Server tools window (check,
+  publish, server update and restarts), with the output shown live, and the same PIN if
+  you set one. "Publish <profile> instead" points `publish.toml` at the profile you're
+  looking at. The old file is kept as `publish.toml.bak`, and nothing is sent until you
+  press Publish.
+
+- **Phone access** (Settings): reach the manager from your phone over Tailscale. It's off
+  until you set a password and switch it on. It then listens only on this computer's
+  Tailscale address, on port 47823, so phones in your tailnet open
+  `http://<tailscale-ip>:47823/` or the MagicDNS name and sign in. Sessions last 30 days,
+  and five wrong passwords lock that address out for 10 minutes. A phone can do everything
+  except actions on the PC's desktop (opening folders) and changing access settings.
+  "Launch on PC" starts the game on the computer. Settings shows a QR code for each address,
+  so you can scan it with the phone's camera. For an app in the phone's app drawer, give it
+  HTTPS with `tailscale serve --bg --https=443 http://<tailscale-ip>:47823`. Settings then
+  shows an HTTPS code, and Chrome can "Install app" from that page. With ufw, allow the port
+  on the Tailscale interface:
+  `sudo ufw allow in on tailscale0 to any port 47823 proto tcp`.
+- **Keep running in the background** (Settings, Linux): a systemd user service runs
+  `lynx-manager --no-window` at login and takes over when you close the window, so the
+  phone keeps working.
+
+Replaced and removed mod folders go to `<data>/mod-backups/<profile>/<time>/`, and the
+last 5 are kept. Config files a mod ships are only added when missing, never overwritten.
+
+Profiles live in `<data>/profiles/<name>/` with a `profile.json`. Files are always
+independent copies, never Gale-style hard links. On btrfs and XFS they're copy-on-write
+clones, so a copy is instant and takes no extra space until it changes.
+
+To publish a manager profile, point `source` in `publish.toml` at its folder. The update
+check reads `profile.json`.
+
+The manager is a small web server on 127.0.0.1 with a random port and a secret token.
+The page opens in a window:
+
+1. pywebview, if installed (`pipx inject lynx-mod-launcher "pywebview[qt]"`)
+2. otherwise a Chromium-family browser in app mode (Chromium, Chrome, Brave, Edge)
+3. otherwise your default browser
+
+On Linux the manager adds a "Lynx Mod Manager" menu entry with the lynx icon. That entry
+also gives the window its taskbar icon. If your default browser is Chromium-based (Vivaldi,
+Brave, …), the window opens in that browser. Mod pages always open in your default browser.
+
+Only one manager runs at a time; starting it again opens another window onto it.
+`lynx-manager --no-window` just prints the address.
+
 ## Building
 
 Push to GitHub (this code can live in its own repo, separate from the modpack storage repo).

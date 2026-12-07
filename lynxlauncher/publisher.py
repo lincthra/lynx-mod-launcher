@@ -32,7 +32,8 @@ DEFAULT_EXCLUDE = [
     "BepInEx/LogOutput.log*",
     "BepInEx/ErrorLog*",
     "BepInEx/cache/",
-    "BepInEx/LMF_StartupReport.txt",  # LynxModFixes writes it on every start
+    "BepInEx/LMF_StartupReport.txt",  # LynxModFixes writes these on every start and exit
+    "BepInEx/LMF_ShutdownReport.txt",
     "*.old",
     "*.bak",
     "/mods.yml",
@@ -40,6 +41,9 @@ DEFAULT_EXCLUDE = [
     "*.lynx-tmp",
     "*.lynx-bak",
     ".lynx/",
+    "/profile.json",                  # the manager's own record of the profile
+    "/profile.json.tmp",
+    "*.lynx-copying/",
 ]
 
 # Publishing stops if a file looks like it holds secrets, unless it's excluded (the usual
