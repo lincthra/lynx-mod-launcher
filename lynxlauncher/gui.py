@@ -438,7 +438,10 @@ class LauncherWindow:
         try:
             log_path.parent.mkdir(parents=True, exist_ok=True)
             out = open(log_path, "a", encoding="utf-8")  # noqa: SIM115 - the child keeps it
-            kwargs: dict = {"env": restarter.child_env(), "stdin": subprocess.DEVNULL, "stdout": out,
+            from .doorstop import child_env
+
+            # a fresh PyInstaller process, without this one's bundled libraries in its environment
+            kwargs: dict = {"env": child_env(restarter.child_env()), "stdin": subprocess.DEVNULL, "stdout": out,
                             "stderr": subprocess.STDOUT}
             if sys.platform.startswith("win"):
                 kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP

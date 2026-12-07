@@ -106,20 +106,12 @@ def running_url() -> str | None:
 def replace_old(found: tuple[str, str, str]) -> bool:
     """A manager from before an update is still running: stop it so this one serves the new code.
 
-    Returns True once it's gone. The background service is restarted instead (it then runs
-    the new code itself), and False is returned so the caller just opens a window onto it.
+    Returns True once it's gone. If the old one was the background service, it exits cleanly,
+    so systemd leaves it stopped; this manager serves instead, and hands back to the service
+    (now with the new code) when its window closes.
     """
     import urllib.request
 
-    from . import remote
-
-    if remote.service_active():
-        subprocess.run(["systemctl", "--user", "restart", remote.SERVICE], capture_output=True)
-        for _ in range(40):
-            time.sleep(0.25)
-            if _running() and _running()[2] != found[2]:
-                break
-        return False
     url, token, _ = found
     req = urllib.request.Request(url.split("/?", 1)[0] + "/api/shutdown", data=b"{}", method="POST",
                                  headers={"X-Lynx-Token": token, "Content-Type": "application/json"})
@@ -242,13 +234,31 @@ def open_window(url: str, wait: bool) -> bool:
         profile = Path(tempfile.gettempdir()) / "lynx-manager-window"
         cmd = [chrome, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1180,780", "--no-first-run",
                "--no-default-browser-check", f"--class={APP_ID}"]
+        log.info("opening a window with %s", chrome)
         started = time.monotonic()
-        proc = subprocess.Popen(cmd, env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if not wait:
-            return True
-        proc.wait()
-        # Some wrappers (Flatpak, Snap, an already-open window) hand off and exit at once.
-        return time.monotonic() - started > 3
+        try:
+            out = open(manager_log_path(), "a", encoding="utf-8")  # noqa: SIM115 - the browser's own errors go here
+        except OSError:
+            out = subprocess.DEVNULL
+        try:
+            proc = subprocess.Popen(cmd, env=child_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                    start_new_session=True)
+        finally:
+            if out is not subprocess.DEVNULL:
+                out.close()
+        try:  # a browser that can't start at all dies within a few seconds
+            code = proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            code = None
+        if code not in (None, 0):
+            log.warning("%s exited with code %s; opening the default browser instead", chrome, code)
+            webbrowser.open(url)
+            return False
+        if code is None and wait:
+            proc.wait()
+        # Code 0 that fast: it handed the window to a browser that was already running.
+        return wait and time.monotonic() - started > 4
+    log.info("no Chromium-family browser found; opening the default browser")
     webbrowser.open(url)
     return False
 
@@ -261,6 +271,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     setup_logging(args.verbose)
+    if getattr(sys, "frozen", False):
+        # Programs we start (the browser, xdg-open, tailscale, systemctl) must not inherit the
+        # launcher's bundled libraries. Our own process already loaded its libraries, so this is safe.
+        from .doorstop import child_env
+
+        clean = child_env()
+        os.environ.clear()
+        os.environ.update(clean)
     log.info("starting (%s)", " ".join(argv if argv is not None else sys.argv[1:]) or "window")
 
     install_desktop_entry()
