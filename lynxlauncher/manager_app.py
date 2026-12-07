@@ -36,6 +36,30 @@ WIN_CHROMIUMS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Appli
                  r"BraveSoftware\Brave-Browser\Application\brave.exe")
 
 
+def manager_log_path() -> Path:
+    return user_data_dir() / "logs" / "manager.log"
+
+
+def window_marker() -> Path:
+    return user_data_dir() / "manager-window.stamp"
+
+
+def mark_window_opened() -> None:
+    """Tell the launcher's Manager button that a window is up (it watches this file's time)."""
+    try:
+        window_marker().parent.mkdir(parents=True, exist_ok=True)
+        window_marker().write_text(str(time.time()), "utf-8")
+    except OSError:
+        pass
+
+
+def window_opened_after(t: float) -> bool:
+    try:
+        return float(window_marker().read_text("utf-8")) >= t
+    except (OSError, ValueError):
+        return False
+
+
 def state_file() -> Path:
     return user_data_dir() / "manager.json"
 
@@ -119,8 +143,10 @@ def clear_state() -> None:
 def default_browser_command() -> str | None:
     """The desktop's default browser, if it's Chromium-based (Vivaldi, Brave, …): use that one."""
     try:
+        from .doorstop import child_env
+
         out = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True,
-                             timeout=3).stdout.strip()
+                             timeout=3, env=child_env()).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     stem = out.removesuffix(".desktop").lower()
@@ -187,6 +213,7 @@ def open_window(url: str, wait: bool) -> bool:
 
     Returns True if we could wait for the window, False if it went to a browser we can't track.
     """
+    mark_window_opened()
     try:
         import webview  # type: ignore
 
@@ -222,6 +249,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        import logging.handlers
+
+        manager_log_path().parent.mkdir(parents=True, exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(manager_log_path(), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
+        logging.getLogger().addHandler(fh)
+    except OSError:
+        pass
+    log.info("starting (%s)", " ".join(argv if argv is not None else sys.argv[1:]) or "window")
 
     install_desktop_entry()
     from .manager_server import BUILD
@@ -259,12 +296,19 @@ def main(argv: list[str] | None = None) -> int:
         clear_state()
         os._exit(0)
     app.on_shutdown = shutdown_for_newer
-    app.apply_remote()  # phone access, if it's turned on in Settings
+    def start_remote() -> None:  # phone access, if it's on in Settings (asks Tailscale: can take seconds)
+        app.apply_remote()
+        if app.remote_srv:
+            print(f"Phone access: http://{app.remote_srv.server_address[0]}:{app.remote_srv.server_address[1]}/", flush=True)
+        elif app.remote_error:
+            print(f"Phone access is on but not available: {app.remote_error}", flush=True)
+    if args.no_window:
+        start_remote()
+    else:
+        import threading
+
+        threading.Thread(target=start_remote, name="remote-start", daemon=True).start()
     app.keep_remote_up()
-    if app.remote_srv:
-        print(f"Phone access: http://{app.remote_srv.server_address[0]}:{app.remote_srv.server_address[1]}/", flush=True)
-    elif app.remote_error:
-        print(f"Phone access is on but not available: {app.remote_error}", flush=True)
     print(f"{TITLE} running at {server.url}", flush=True)
     try:
         if args.no_window:

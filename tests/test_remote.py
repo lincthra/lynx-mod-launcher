@@ -179,3 +179,16 @@ def test_newer_manager_can_stop_an_old_one(remote_app):
     assert req(lbase + "/api/shutdown", "POST", {}, {"X-Lynx-Token": "local-token"})[0] == 200
     assert stopped.wait(2)
     assert req(lbase + "/api/shutdown", "POST", {})[0] == 401  # needs the token
+
+
+def test_window_marker_for_the_launcher_button(tmp_path, monkeypatch):
+    import time
+    from lynxlauncher import manager_app
+
+    monkeypatch.setenv("LYNX_HOME", str(tmp_path / "home"))
+    before = time.time()
+    assert not manager_app.window_opened_after(before)
+    manager_app.mark_window_opened()
+    assert manager_app.window_opened_after(before)
+    assert not manager_app.window_opened_after(time.time() + 5)
+    assert manager_app.manager_log_path().name == "manager.log"

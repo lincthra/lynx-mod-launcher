@@ -206,7 +206,9 @@ class LauncherWindow:
         self.is_publisher = publisher_config_path().is_file()
         if self.is_publisher:  # Michael's PC only: publish / server update / restarts
             ttk.Button(left, text="Server tools", command=self.open_server_tools).grid(row=0, column=1, padx=(8, 0))
-            ttk.Button(left, text="Manager", command=self.open_manager).grid(row=0, column=2, padx=(8, 0))
+            self.manager_btn = ttk.Button(left, text="Manager", command=self.open_manager)
+            self.manager_btn.grid(row=0, column=2, padx=(8, 0))
+            self._mgr_proc = None
         self.retry_btn = ttk.Button(frm, text="Check again", command=self.start_sync, state="disabled")
         self.retry_btn.grid(row=4, column=1, sticky="e", padx=8)
         self.launch_btn = ttk.Button(frm, text="Launch", style="Accent.TButton", command=self.on_launch, state="disabled")
@@ -420,21 +422,74 @@ class LauncherWindow:
         self.srv_fast_until = time.monotonic() + 600
 
     def open_manager(self) -> None:
-        """Start the mod manager (its own process: the web window wants the main thread too)."""
+        """Start the mod manager in its own process (its web window wants the main thread too).
+
+        The button shows what's happening, and ignores clicks until the manager is up, so a
+        slow start can't turn into several managers.
+        """
+        if self._mgr_proc is not None:
+            return
         from . import restarter
+        from .manager_app import manager_log_path
 
         cmd = ([sys.executable, "--lynx-manager"] if getattr(sys, "frozen", False)
                else [sys.executable, "-m", "lynxlauncher.manager_app"])
+        log_path = manager_log_path()
         try:
-            kwargs: dict = {"env": restarter.child_env(), "stdin": subprocess.DEVNULL,
-                            "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            out = open(log_path, "a", encoding="utf-8")  # noqa: SIM115 - the child keeps it
+            kwargs: dict = {"env": restarter.child_env(), "stdin": subprocess.DEVNULL, "stdout": out,
+                            "stderr": subprocess.STDOUT}
             if sys.platform.startswith("win"):
                 kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
             else:
                 kwargs["start_new_session"] = True
-            subprocess.Popen(cmd, **kwargs)
+            self._mgr_proc = subprocess.Popen(cmd, **kwargs)
+            out.close()
         except OSError as e:
             messagebox.showerror(APP_NAME, f"Couldn't start the manager: {e}", parent=self.root)
+            return
+        self.manager_btn.configure(text="Opening…", state="disabled")
+        self._mgr_started = time.monotonic()
+        self.root.after(400, self._watch_manager)
+
+    def _watch_manager(self) -> None:
+        from .manager_app import manager_log_path, window_opened_after
+
+        proc, waited = self._mgr_proc, time.monotonic() - self._mgr_started
+        done = proc.poll() is not None
+        opened = window_opened_after(self._mgr_started_wall())
+        if done and proc.returncode not in (0, None):
+            self._manager_ready("Manager")
+            tail = ""
+            try:
+                tail = "\n".join(manager_log_path().read_text("utf-8", "replace").splitlines()[-8:])
+            except OSError:
+                pass
+            messagebox.showerror(APP_NAME, f"The manager stopped (exit code {proc.returncode}).\n\n{tail}",
+                                 parent=self.root)
+            return
+        if opened or (done and proc.returncode == 0):
+            self.manager_btn.configure(text="Manager open ✓")
+            self.root.after(3000, lambda: self._manager_ready("Manager"))
+            self._mgr_proc = None
+            return
+        if waited > 45:
+            self._manager_ready("Manager")
+            messagebox.showwarning(APP_NAME, "The manager is taking a long time to open. If no window shows up, "
+                                             f"its log is at:\n{manager_log_path()}", parent=self.root)
+            return
+        self.root.after(400, self._watch_manager)
+
+    def _mgr_started_wall(self) -> float:
+        return time.time() - (time.monotonic() - self._mgr_started)
+
+    def _manager_ready(self, text: str) -> None:
+        self._mgr_proc = None
+        try:
+            self.manager_btn.configure(text=text, state="normal")
+        except tk.TclError:
+            pass
 
     def open_server_tools(self) -> None:
         if self.tools is not None and self.tools.alive():
