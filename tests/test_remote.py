@@ -176,7 +176,18 @@ def test_newer_manager_can_stop_an_old_one(remote_app):
     app.on_shutdown = stopped.set
     code, raw, _ = req(lbase + "/api/ping", headers={"X-Lynx-Token": "local-token"})
     assert json.loads(raw)["build"]
-    assert req(lbase + "/api/shutdown", "POST", {}, {"X-Lynx-Token": "local-token"})[0] == 200
+    # an older manager (or one that doesn't say its version) is refused
+    assert req(lbase + "/api/shutdown", "POST", {}, {"X-Lynx-Token": "local-token"})[0] == 400
+    import lynxlauncher.manager_server as ms
+    real = ms.__version__
+    ms.__version__ = "0.3.5"
+    try:
+        assert req(lbase + "/api/shutdown", "POST", {}, {"X-Lynx-Token": "local-token", "X-Lynx-Version": "0.3.4"})[0] == 400
+    finally:
+        ms.__version__ = real
+    assert not stopped.is_set()
+    newer = {"X-Lynx-Token": "local-token", "X-Lynx-Version": "99.0.0", "X-Lynx-Build": "x"}
+    assert req(lbase + "/api/shutdown", "POST", {}, newer)[0] == 200
     assert stopped.wait(2)
     assert req(lbase + "/api/shutdown", "POST", {})[0] == 401  # needs the token
 
@@ -218,3 +229,27 @@ def test_manager_starts_for_real(tmp_path):
     finally:
         proc.terminate()
         proc.wait(5)
+
+
+def test_only_a_newer_manager_replaces_a_running_one():
+    from lynxlauncher.manager_app import should_replace, version_key
+
+    assert version_key("0.3.4") < version_key("0.3.5.dev2+gabc") < version_key("0.3.5") < version_key("0.3.10")
+    # a pipx install ahead of the last release replaces the built launcher's manager, not the other way round
+    assert should_replace(("0.3.5.dev1+gabc", "a"), ("0.3.4", "b"))
+    assert not should_replace(("0.3.4", "b"), ("0.3.5.dev1+gabc", "a"))
+    # once that change is released, the release wins
+    assert should_replace(("0.3.5", "c"), ("0.3.5.dev1+gabc", "a"))
+    # same version, different code (a local rebuild): the newest start wins; same code: leave it
+    assert should_replace(("0.3.5", "x"), ("0.3.5", "y")) and not should_replace(("0.3.5", "x"), ("0.3.5", "x"))
+
+
+def test_build_stamp_keeps_the_fallback():
+    import re
+    from pathlib import Path
+
+    init = (Path(__file__).resolve().parent.parent / "lynxlauncher" / "__init__.py").read_text()
+    stamped = re.sub(r'^__version__ = .*$', '__version__ = "0.3.5"', init, flags=re.M)
+    ns: dict = {}
+    exec(compile(stamped, "init", "exec"), ns)  # noqa: S102 - our own file
+    assert ns["__version__"] == "0.3.5"

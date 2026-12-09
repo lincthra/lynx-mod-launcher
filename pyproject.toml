@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -24,8 +24,9 @@ packages = ["lynxlauncher"]
 [tool.setuptools.package-data]
 lynxlauncher = ["assets/*", "assets/splash/*", "assets/icons/*"]
 
-[tool.setuptools.dynamic]
-version = { attr = "lynxlauncher.__version__" }
+[tool.setuptools_scm]
+# the version comes from git: v0.3.4 tagged = "0.3.4"; commits after it = "0.3.5.devN+g<hash>"
+fallback_version = "0.0.0"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

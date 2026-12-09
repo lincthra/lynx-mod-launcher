@@ -16,6 +16,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,8 +77,8 @@ def state_file() -> Path:
     return user_data_dir() / "manager.json"
 
 
-def _running() -> tuple[str, str, str] | None:
-    """(url, token, build) of a manager that's already running, or None."""
+def _running() -> tuple[str, str, str, str] | None:
+    """(url, token, build, version) of a manager that's already running, or None."""
     path = state_file()
     try:
         data = json.loads(path.read_text("utf-8"))
@@ -92,7 +93,7 @@ def _running() -> tuple[str, str, str] | None:
         with urllib.request.urlopen(req, timeout=2) as r:  # noqa: S310 - our own loopback server
             reply = json.loads(r.read())
             if reply.get("ok"):
-                return url, token, str(reply.get("build", ""))
+                return url, token, str(reply.get("build", "")), str(reply.get("version", ""))
     except Exception:  # noqa: BLE001
         pass
     return None
@@ -103,7 +104,29 @@ def running_url() -> str | None:
     return found[0] if found else None
 
 
-def replace_old(found: tuple[str, str, str]) -> bool:
+def version_key(v: str) -> tuple:
+    """Order versions: 0.3.4 < 0.3.5.dev2 < 0.3.5 (setuptools-scm style; anything odd sorts first)."""
+    m = re.match(r"(\d+(?:\.\d+)*)(?:\.dev(\d+))?", v or "")
+    if not m:
+        return ((), 0, 0)
+    release = tuple(int(x) for x in m.group(1).split("."))
+    release += (0,) * (3 - len(release))
+    return (release, 0 if m.group(2) else 1, int(m.group(2) or 0))
+
+
+def should_replace(mine: tuple[str, str], theirs: tuple[str, str]) -> bool:
+    """(version, build) pairs. Replace a running manager only with something newer.
+
+    A built launcher (a release) and a pipx install from the repo can both be on one PC,
+    each with its own copy of the code. Without this they'd keep replacing each other, and
+    whichever started last would win even if it was older.
+    """
+    if version_key(mine[0]) != version_key(theirs[0]):
+        return version_key(mine[0]) > version_key(theirs[0])
+    return mine[1] != theirs[1]  # same version, different code: a local rebuild; the newest start wins
+
+
+def replace_old(found: tuple) -> bool:
     """A manager from before an update is still running: stop it so this one serves the new code.
 
     Returns True once it's gone. If the old one was the background service, it exits cleanly,
@@ -112,9 +135,12 @@ def replace_old(found: tuple[str, str, str]) -> bool:
     """
     import urllib.request
 
-    url, token, _ = found
+    url, token = found[0], found[1]
+    from .manager_server import BUILD
+
     req = urllib.request.Request(url.split("/?", 1)[0] + "/api/shutdown", data=b"{}", method="POST",
-                                 headers={"X-Lynx-Token": token, "Content-Type": "application/json"})
+                                 headers={"X-Lynx-Token": token, "Content-Type": "application/json",
+                                          "X-Lynx-Version": __version__, "X-Lynx-Build": BUILD})
     try:
         urllib.request.urlopen(req, timeout=3).read()  # noqa: S310
     except Exception as e:  # noqa: BLE001
@@ -286,11 +312,12 @@ def main(argv: list[str] | None = None) -> int:
 
     found = _running()
     if found and found[2] != BUILD:
-        print("A manager from before an update is running; replacing it.", flush=True)
-        if not replace_old(found):
-            found = _running()
+        if should_replace((__version__, BUILD), (found[3], found[2])):
+            print(f"A manager from before an update ({found[3] or '?'}) is running; replacing it with {__version__}.", flush=True)
+            found = None if replace_old(found) else _running()
         else:
-            found = None
+            print(f"A newer manager ({found[3]}) is already running; opening it instead of this one ({__version__}).",
+                  flush=True)
     if found:
         print(f"The manager is already running: {found[0]}")
         if not args.no_window:

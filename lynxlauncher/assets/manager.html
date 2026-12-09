@@ -382,6 +382,12 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
   <div class="row"><button id="plan-cancel">Cancel</button><button class="primary" id="plan-ok">Install</button></div>
 </dialog>
 
+<dialog id="dlg-choice">
+  <h3 id="ch-title"></h3>
+  <p id="ch-text"></p>
+  <div class="row" id="ch-row"></div>
+</dialog>
+
 <dialog id="dlg-versions">
   <h3 id="vs-title"></h3>
   <p id="vs-text">Picking an older version keeps the mod there: update checks skip it until you unpin it.</p>
@@ -481,6 +487,23 @@ async function refresh(select) {
     if (pubState && pubState.managed_profile === p.name) { const mk = el("span", "pubmark", "⇪ published"); mk.title = "Friends get this profile"; n.appendChild(mk); }
     b.append(n, el("div", "m", p.mods + " mods · " + fmtSize(p.size)));
     b.onclick = () => { current = p.name; localStorageSet("lynx.profile", current); $("side").classList.remove("open"); showPage("profile"); refresh(); };
+    b.oncontextmenu = async (e) => {
+      e.preventDefault();
+      const x = e.clientX, y = e.clientY;
+      if (p.name !== current || page !== "profile") {  // right-click selects it first, like a file manager
+        current = p.name; localStorageSet("lynx.profile", current); showPage("profile"); await refresh();
+      }
+      const press = (id) => () => $(id).click();
+      showCtx({ clientX: x, clientY: y }, [
+        { label: LOCAL ? "Launch" : "Launch on PC", disabled: !detail || !detail.bepinex, run: press("btn-launch") },
+        "-",
+        { label: "Clone…", run: press("btn-clone") },
+        { label: "Rename…", run: press("btn-rename") },
+        LOCAL ? { label: "Open profile folder", run: press("btn-open") } : null,
+        "-",
+        { label: "Delete…", danger: true, run: press("btn-delete") },
+      ].filter(Boolean));
+    };
     list.appendChild(b);
   }
   if (!state.profiles.length) list.appendChild(el("div", "empty", "No profiles yet."));
@@ -1283,6 +1306,22 @@ async function loadPublish() {
   }
   if (st.running && !pubRunning) followPub(st.running, "");
 }
+async function askRestart() {
+  // the server's mods changed: say who's on, then No / When empty / Now
+  let st = null;
+  try { st = await api("GET", "publish"); pubState = st; } catch (e) { /* keep going without a count */ }
+  const s = st && st.status;
+  const who = !s ? "Couldn't check who's on." : !s.online ? "The server looks offline." :
+    s.players ? s.players + (s.max ? " of " + s.max : "") + " player" + (s.players === 1 ? " is" : "s are") + " on right now." : "Nobody's on right now.";
+  const d = $("dlg-choice"); $("ch-title").textContent = "Restart the server?";
+  $("ch-text").textContent = "The server's mods changed, so it needs a restart to load them. " + who;
+  const row = $("ch-row"); row.replaceChildren();
+  const add = (label, cls, fn) => { const b = el("button", cls, label); b.onclick = () => { d.close(); if (fn) fn(); }; row.appendChild(b); };
+  add("No", null, null);
+  add("When empty", s && s.players ? "primary" : null, () => pubRun("restart-empty", "Restart when empty"));
+  add("Now", s && s.online && !s.players ? "primary" : (s && s.players ? "danger" : null), () => pubRun("restart-now", "Restart now", s && s.players ? "now" : null));
+  d.showModal();
+}
 async function unlocked() {
   if (!pubState || pubState.unlocked) return;
   const pin = prompt("Server tools PIN:");
@@ -1314,8 +1353,7 @@ function followPub(id, text, action) {
     pubRunning = null;
     if (job.state === "error") toast(job.message, "error");
     loadPublish();
-    if (job.state === "done" && job.result.server_changed)
-      confirmBox("Restart the server?", "The server's mods changed. Restart it once nobody's on?", "Restart when empty", () => pubRun("restart-empty", "Restart when empty"));
+    if (job.state === "done" && job.result.server_changed) askRestart();
   };
   tick();
 }

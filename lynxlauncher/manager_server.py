@@ -831,6 +831,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == ["shutdown"]:  # a newer manager is taking over
             if app.on_shutdown is None:
                 raise ProfileError("This manager can't be stopped from here.")
+            from .manager_app import should_replace
+
+            theirs = (self.headers.get("X-Lynx-Version", ""), self.headers.get("X-Lynx-Build", ""))
+            if not should_replace(theirs, (__version__, BUILD)):
+                # an older copy (say, an outdated built launcher's) asking: it opens a window onto us instead
+                raise ProfileError(f"This manager ({__version__}) is newer than the one asking ({theirs[0] or 'old'}).")
             threading.Thread(target=app.on_shutdown, name="shutdown", daemon=True).start()
             return {"ok": True}
         if len(p) == 2 and p[0] == "settings":
