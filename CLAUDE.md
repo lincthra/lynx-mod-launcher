@@ -1,0 +1,83 @@
+# Lynx Mod Launcher
+
+Python launcher (and admin-side manager) that keeps friends' Valheim installs in
+sync with Michael's published modpack. Repo: lincthra/lynx-mod-launcher. The
+modpack itself is published to the separate repo lincthra/valheim-modpack
+(GitHub releases). "Pridelands" was just a nickname for one playthrough, so
+never hardcode playthrough names; it must be reusable across playthroughs.
+
+## What it does
+- Friends' client (tkinter): fetches manifest.json (path, size, SHA-256) over
+  HTTPS, syncs a launcher-owned profile, points BepInEx doorstop at it, and
+  launches Valheim. Install once, click Launch, always in sync. Supports
+  Windows, native Linux and Proton.
+- Publisher CLI: hashes the source profile, uploads files as GitHub release
+  assets (objects-* releases), then the manifest.
+- Server tools (Michael's PC): server status line, publish, server update, and
+  restart-when-empty / restart-now through a restricted Pelican "lynx-restart"
+  subuser API key.
+- Mod update notices, like Gale's, shown in the launcher.
+- Lynx Mod Manager (v0.3.x): web UI, Python backend, a Gale replacement for
+  Michael's admin side. Browse, install, uninstall, edit configs, manage
+  profiles, publish. Reached from his phone over Tailscale.
+
+## Layout and commands
+- Package: lynxlauncher/ (gui.py, modupdates.py, publisher.py, ...). Tests in
+  tests/ (pytest); tests/fake_gh.py stands in for the gh CLI, including GitHub's
+  rejection of zero-byte assets.
+- Run tests: python3 -m pytest -q
+- Install locally: pipx install --force .
+- Publish: python -m lynxlauncher.publisher
+- Run the client against a manifest: lynx-launcher --manifest-url <url>
+  --data-dir ~/lynx-test/client
+- Releases: pushing a tag like v0.3.x triggers GitHub Actions to build the
+  Windows and Linux executables with PyInstaller. The MANIFEST_URL Actions
+  variable holds the manifest location.
+- Runtime paths on Linux: ~/.local/share/lynx-mod-launcher/profile/ (the
+  launcher-owned BepInEx profile, including BepInEx/LogOutput.log) and
+  ~/.local/share/lynx-mod-launcher/logs/launcher.log.
+- Repo on this machine: ~/projects/Valheim/LynxModLauncher.
+- Web manager: entry point `lynx-manager` (lynxlauncher/manager_app.py: starts
+  the server, then a pywebview / Chromium app-mode / default-browser window;
+  --no-window just serves). Server and JSON API: lynxlauncher/manager_server.py.
+  UI is one page: lynxlauncher/assets/manager.html (plus login.html).
+- Version: not hardcoded. setuptools-scm derives it from the latest git tag
+  (`git describe --tags`; v0.3.5 when this was written), and CI stamps the tag
+  into lynxlauncher/__init__.py for built executables. Bump by tagging.
+
+## Rules (Michael's decisions)
+- NEVER automate restarting the Valheim server. No auto stop/start in the
+  publisher or shortcuts. He often delays restarts until nobody is playing.
+  Restart only on his explicit command, or through the opt-in "restart when
+  empty" check he asked for (every ~5 minutes, only once nobody is in game).
+- Publishing, pushing tags, and anything that reaches the server or friends'
+  installs are real-world actions: ask before running them.
+- Never write API keys, tokens or the Pelican subuser key into the repo, logs,
+  commits or CLAUDE.md. Use environment variables or local config outside git.
+- Python stays the backend. Keep Windows and Linux support. No Thunderstore-style
+  mod-manager features in the friends' client.
+- Don't make design choices that would block making this downloadable by other
+  people later (for example a web UI that only works for one person's setup).
+- Keep personal configs out of syncs (the launcher keeps a list of them).
+- Empty files are not uploaded (GitHub rejects zero-byte assets). The manifest
+  still lists them and the client creates them locally.
+- Gale mixes mods from Hexium and Thunderstore; his own mods are on both, with
+  Hexium favored and updated more often.
+- Windows behavior has had little real-world testing: label any Windows fix
+  "not tested on Windows yet".
+
+## Future goals (not started, do not build unasked)
+- Support other games; per-profile publishing with per-profile server status.
+- Storage beyond Michael's GitHub, so other managers can use their own accounts.
+- Simple/Advanced modes, locked subscribed profiles for regular players,
+  easy "lml://" subscribe links, and protection so a rogue manager can't push
+  malicious mods to subscribers.
+
+## Working style
+- Michael reads python. After every task, give a plain-English summary of
+  what changed and what to test. Commit before and after each change.
+- Real fixes, not guesses; say what was and wasn't tested.
+- Plan first for anything bigger than a quick fix, and don't start building
+  until he says "go".
+- Record decisions and failed approaches in DECISIONS.md (see ~/.claude/CLAUDE.md
+  and the Valheim notes for the convention).
