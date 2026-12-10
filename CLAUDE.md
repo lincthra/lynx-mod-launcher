@@ -44,6 +44,11 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 - Version: not hardcoded. setuptools-scm derives it from the latest git tag
   (`git describe --tags`; v0.3.5 when this was written), and CI stamps the tag
   into lynxlauncher/__init__.py for built executables. Bump by tagging.
+- Two installs on Michael's PC: the frozen launcher (~/Desktop/LynxModLauncher-linux)
+  self-updates from tagged releases only; the pipx install (lynx-manager,
+  lynx-publish, used by his desktop shortcuts) never does. After manager or
+  publisher changes, rerun `pipx install --force .`. Master pushes build but
+  don't release; the release job runs only on v* tags.
 
 ## Rules (Michael's decisions)
 - NEVER automate restarting the Valheim server. No auto stop/start in the
