@@ -182,24 +182,6 @@ def test_identical_files_share_one_object(gale_profile, do_publish, server, prof
     assert (profile / "BepInEx/plugins/Copy2.dll").read_bytes() == b"same"
 
 
-def test_gui_throttle_keeps_phase_changes_and_final():
-    import time
-    from lynxlauncher.sync import Progress
-    try:
-        from lynxlauncher.gui import throttled
-    except ImportError:  # no tkinter on this Python
-        pytest.skip("tkinter not available")
-    got = []
-    f = throttled(got.append, interval=10)
-    f(Progress("manifest"))
-    for i in range(1000):
-        f(Progress("download", i, 1000))
-    f(Progress("download", 1000, 1000))
-    f(Progress("apply", 0, 5))
-    assert [p.phase for p in got] == ["manifest", "download", "download", "apply"]
-    assert got[2].done == 1000
-
-
 def test_second_instance_waits_for_lock(do_publish, server, profile):
     from lynxlauncher.sync import ProfileLock, STATE_DIRNAME
     do_publish()

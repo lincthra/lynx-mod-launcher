@@ -203,3 +203,73 @@ def test_diagnostics_and_logs(env, tmp_path):
     job = wait_job(base, post(base, "/api/launcher/diagnostics")[1]["job"])
     assert job["state"] == "done" and job["result"]["name"] == "Lynx-diagnostics.zip" and opened == [tmp_path]
     assert post(base, "/api/launcher/open-logs")[0] == 200 and opened[-1] == core.data_dir / "logs"
+
+
+# -- the one entry point -------------------------------------------------------------------------------
+
+def test_lynx_manager_flag_is_the_same_app(tmp_path, monkeypatch):
+    """`--lynx-manager` (the old second program) is just the app; flags after it still parse."""
+    from lynxlauncher import launcher_app, manager_app
+
+    seen = {}
+    monkeypatch.setenv("LYNX_HOME", "restored-by-monkeypatch")
+    monkeypatch.setattr(manager_app, "run_app", lambda core, args: (seen.update(args=args, core=core), 0)[1])
+    assert launcher_app.main(["--lynx-manager", "--no-window", "--view", "advanced", "--data-dir", str(tmp_path / "d"),
+                              "--manifest-url", "http://x/m.json"]) == 0
+    assert seen["args"].no_window and seen["args"].view == "advanced" and seen["core"].manifest_url == "http://x/m.json"
+    import os
+    assert os.environ["LYNX_HOME"] == str(tmp_path / "d")  # the data folder carries profiles, state and logs too
+    assert launcher_app.main([ "--no-window", "--data-dir", str(tmp_path / "d")]) == 0
+    assert manager_app.main(["--no-window", "--data-dir", str(tmp_path / "d")]) == 0  # lynx-manager the script
+
+
+def test_self_update_restarts_in_place_on_linux(tmp_path, monkeypatch):
+    calls = {}
+    monkeypatch.setattr(selfupdate.os, "execve", lambda path, argv, env: calls.update(path=path, argv=argv, env=env))
+    monkeypatch.setattr(selfupdate.os, "chdir", lambda p: calls.update(cwd=p))
+    selfupdate.exec_new(tmp_path / "Lynx", ["--resume"])
+    assert calls["path"] == str(tmp_path / "Lynx") and calls["argv"] == [str(tmp_path / "Lynx"), "--resume"]
+    assert calls["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and calls["cwd"] == tmp_path
+
+
+def test_resume_reads_port_and_token_from_the_state_file(tmp_path, monkeypatch):
+    from lynxlauncher import manager_app
+
+    monkeypatch.setenv("LYNX_HOME", str(tmp_path / "home"))
+    assert manager_app._resume_info() is None
+    manager_app.write_state("http://127.0.0.1:41234/?t=tok", "tok")
+    assert manager_app._resume_info() == (41234, "tok")
+
+
+def test_app_quits_when_the_page_is_gone_but_not_while_working(env, monkeypatch):
+    from lynxlauncher import manager_app
+
+    base, app, core = env
+    monkeypatch.setattr(manager_app, "IDLE_SECONDS", 0.3)
+    real_sleep = time.sleep
+    monkeypatch.setattr(manager_app.time, "sleep", lambda s: real_sleep(0.05))
+    app.jobs.start("sync", "busy", lambda job: (real_sleep(0.6), {})[1])
+    t0 = time.monotonic()
+    manager_app._wait_idle(app)
+    assert time.monotonic() - t0 >= 0.6  # stayed up while the job ran, left soon after it ended
+
+
+def test_menu_entry_is_one_launcher_entry_and_the_old_manager_entry_goes(tmp_path, monkeypatch):
+    import sys
+
+    from lynxlauncher import manager_app
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux menu entries only")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    (apps / "lynx-mod-manager.desktop").write_text("[Desktop Entry]\nName=Lynx Mod Manager\nExec=/x --lynx-manager\n")
+    manager_app.install_desktop_entry()
+    entry = (apps / "lynx-mod-launcher.desktop").read_text()
+    assert "Name=Lynx Mod Launcher" in entry and "--lynx-manager" not in entry and "StartupWMClass=lynx-mod-launcher" in entry
+    assert not (apps / "lynx-mod-manager.desktop").exists()
+    # a development copy leaves an existing entry alone
+    (apps / "lynx-mod-launcher.desktop").write_text("[Desktop Entry]\nName=Mine\n")
+    manager_app.install_desktop_entry()
+    assert "Name=Mine" in (apps / "lynx-mod-launcher.desktop").read_text()

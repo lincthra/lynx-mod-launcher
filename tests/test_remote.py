@@ -192,17 +192,11 @@ def test_newer_manager_can_stop_an_old_one(remote_app):
     assert req(lbase + "/api/shutdown", "POST", {})[0] == 401  # needs the token
 
 
-def test_window_marker_for_the_launcher_button(tmp_path, monkeypatch):
-    import time
+def test_browser_noise_gets_its_own_log(tmp_path, monkeypatch):
     from lynxlauncher import manager_app
 
     monkeypatch.setenv("LYNX_HOME", str(tmp_path / "home"))
-    before = time.time()
-    assert not manager_app.window_opened_after(before)
-    manager_app.mark_window_opened()
-    assert manager_app.window_opened_after(before)
-    assert not manager_app.window_opened_after(time.time() + 5)
-    assert manager_app.manager_log_path().name == "manager.log"
+    assert manager_app.window_log_path() == tmp_path / "home" / "logs" / "browser.log"
 
 
 def test_manager_starts_for_real(tmp_path):
@@ -215,7 +209,7 @@ def test_manager_starts_for_real(tmp_path):
 
     env = dict(os.environ, LYNX_HOME=str(tmp_path / "home"), XDG_CONFIG_HOME=str(tmp_path / "xdg"),
                XDG_DATA_HOME=str(tmp_path / "share"), PYTHONPATH=str(Path(__file__).resolve().parent.parent))
-    proc = subprocess.Popen([sys.executable, "-m", "lynxlauncher.manager_app", "--no-window", "--profiles",
+    proc = subprocess.Popen([sys.executable, "-m", "lynxlauncher.launcher_app", "--no-window", "--data-dir", str(tmp_path / "home"), "--profiles",
                              str(tmp_path / "profiles")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         line = ""
@@ -225,7 +219,7 @@ def test_manager_starts_for_real(tmp_path):
             if not line and proc.poll() is not None:
                 break
         assert "running at" in line, (line, proc.poll(), proc.stdout.read() if proc.poll() is not None else "")
-        assert (tmp_path / "home" / "logs" / "manager.log").is_file()
+        assert (tmp_path / "home" / "logs" / "launcher.log").is_file()
     finally:
         proc.terminate()
         proc.wait(5)

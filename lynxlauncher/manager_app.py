@@ -1,4 +1,7 @@
-"""Start the manager: the local server, then a window onto it.
+"""The app: the local server (launcher + manager API), then a window onto it.
+
+launcher_app.main() is the one entry point and calls run_app() here. The window shows the
+Simple view (the launcher) or the Advanced view (the manager), see assets/manager.html.
 
 Window, in order of preference:
   1. pywebview, if installed (a real app window; uses WebView2 on Windows, WebKitGTK on Linux)
@@ -6,7 +9,7 @@ Window, in order of preference:
   3. the default browser
 With --no-window it just serves (and prints the address) until stopped.
 
-Only one manager runs at a time: a second start just opens another window onto the first.
+Only one app runs at a time: a second start just opens another window onto the first.
 """
 
 from __future__ import annotations
@@ -30,47 +33,18 @@ from .paths import user_data_dir
 
 log = logging.getLogger(__name__)
 
-TITLE = f"{APP_NAME} — Manager"
+TITLE = APP_NAME
 CHROMIUMS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave", "brave-browser",
              "microsoft-edge", "microsoft-edge-stable", "vivaldi", "vivaldi-stable", "opera")
-APP_ID = "lynx-mod-manager"  # window class / Wayland app id, matched by the .desktop file
+APP_ID = "lynx-mod-launcher"  # window class / Wayland app id, matched by the .desktop file
+OLD_APP_ID = "lynx-mod-manager"  # the menu entry from when the manager was a separate program
 WIN_CHROMIUMS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe",
                  r"BraveSoftware\Brave-Browser\Application\brave.exe")
 
 
-def manager_log_path() -> Path:
-    return user_data_dir() / "logs" / "manager.log"
-
-
-def window_marker() -> Path:
-    return user_data_dir() / "manager-window.stamp"
-
-
-def mark_window_opened() -> None:
-    """Tell the launcher's Manager button that a window is up (it watches this file's time)."""
-    try:
-        window_marker().parent.mkdir(parents=True, exist_ok=True)
-        window_marker().write_text(str(time.time()), "utf-8")
-    except OSError:
-        pass
-
-
-def window_opened_after(t: float) -> bool:
-    try:
-        return float(window_marker().read_text("utf-8")) >= t
-    except (OSError, ValueError):
-        return False
-
-
-def setup_logging(verbose: bool = False) -> None:
-    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s: %(message)s")
-    try:
-        manager_log_path().parent.mkdir(parents=True, exist_ok=True)
-        fh = logging.handlers.RotatingFileHandler(manager_log_path(), maxBytes=1_000_000, backupCount=2, encoding="utf-8")
-        fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
-        logging.getLogger().addHandler(fh)
-    except OSError:
-        pass
+def window_log_path() -> Path:
+    """Where the browser window's own stderr goes (it's noisy), apart from the app's launcher.log."""
+    return user_data_dir() / "logs" / "browser.log"
 
 
 def state_file() -> Path:
@@ -194,16 +168,17 @@ def icon_file() -> Path:
 
 
 def install_desktop_entry() -> None:
-    """Linux: a menu entry with the lynx icon, which also gives the window its taskbar icon."""
+    """Linux: one menu entry with the lynx icon, which also gives the window its taskbar icon."""
     if not sys.platform.startswith("linux"):
         return
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
     icons = Path(__file__).with_name("assets") / "icons"
-    if getattr(sys, "frozen", False):
-        exec_line = f'"{sys.executable}" --lynx-manager'
+    frozen = bool(getattr(sys, "frozen", False))
+    if frozen:
+        exec_line = f'"{sys.executable}"'
     else:
-        exec_line = shutil.which("lynx-manager") or f'"{sys.executable}" -m lynxlauncher.manager_app'
-    entry = (f"[Desktop Entry]\nType=Application\nName=Lynx Mod Manager\nComment=Valheim mod profiles\n"
+        exec_line = shutil.which("lynx-launcher") or f'"{sys.executable}" -m lynxlauncher.launcher_app'
+    entry = (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Valheim mods: update and launch\n"
              f"Exec={exec_line}\nIcon={APP_ID}\nTerminal=false\nCategories=Game;\nStartupWMClass={APP_ID}\n")
     try:
         for size in (16, 24, 32, 48, 64, 128, 256):  # every size, so the taskbar never scales a big one down
@@ -213,9 +188,14 @@ def install_desktop_entry() -> None:
                 icon.parent.mkdir(parents=True, exist_ok=True)
                 icon.write_bytes(src)
         desktop = data / "applications" / f"{APP_ID}.desktop"
-        if not desktop.is_file() or desktop.read_text("utf-8") != entry:
-            desktop.parent.mkdir(parents=True, exist_ok=True)
-            desktop.write_text(entry, "utf-8")
+        # a development copy doesn't take the menu entry away from the installed app
+        if frozen or not desktop.is_file():
+            if not desktop.is_file() or desktop.read_text("utf-8") != entry:
+                desktop.parent.mkdir(parents=True, exist_ok=True)
+                desktop.write_text(entry, "utf-8")
+        old = data / "applications" / f"{OLD_APP_ID}.desktop"  # "Lynx Mod Manager", now the same app
+        if old.is_file() and "Name=Lynx Mod Manager" in old.read_text("utf-8"):
+            old.unlink()
     except OSError as e:
         log.info("couldn't write the desktop entry: %s", e)
 
@@ -243,7 +223,6 @@ def open_window(url: str, wait: bool) -> bool:
 
     Returns True if we could wait for the window, False if it went to a browser we can't track.
     """
-    mark_window_opened()
     try:
         import webview  # type: ignore
 
@@ -263,7 +242,7 @@ def open_window(url: str, wait: bool) -> bool:
         log.info("opening a window with %s", chrome)
         started = time.monotonic()
         try:
-            out = open(manager_log_path(), "a", encoding="utf-8")  # noqa: SIM115 - the browser's own errors go here
+            out = open(window_log_path(), "a", encoding="utf-8")  # noqa: SIM115 - the browser's own errors go here
         except OSError:
             out = subprocess.DEVNULL
         try:
@@ -289,61 +268,96 @@ def open_window(url: str, wait: bool) -> bool:
     return False
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="lynx-manager", description=f"{TITLE} {__version__}")
-    ap.add_argument("--no-window", action="store_true", help="just run the server and print its address")
-    ap.add_argument("--port", type=int, default=0, help="port to listen on (default: any free one)")
-    ap.add_argument("--profiles", type=Path, help="profile folder (default: <launcher data>/profiles)")
-    ap.add_argument("-v", "--verbose", action="store_true")
-    args = ap.parse_args(argv)
-    setup_logging(args.verbose)
-    if getattr(sys, "frozen", False):
-        # Programs we start (the browser, xdg-open, tailscale, systemctl) must not inherit the
-        # launcher's bundled libraries. Our own process already loaded its libraries, so this is safe.
-        from .doorstop import child_env
+IDLE_SECONDS = 180  # no page for this long (and nothing running): a closed browser tab, so quit
 
-        clean = child_env()
-        os.environ.clear()
-        os.environ.update(clean)
-    log.info("starting (%s)", " ".join(argv if argv is not None else sys.argv[1:]) or "window")
 
-    install_desktop_entry()
-    from .manager_server import BUILD
+def _resume_info() -> tuple[int, str] | None:
+    """(port, token) of the instance that just restarted into this one after an update."""
+    try:
+        data = json.loads(state_file().read_text("utf-8"))
+        port = int(data["url"].split("//", 1)[1].split("/", 1)[0].rsplit(":", 1)[1])
+        return port, str(data["token"])
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
 
-    found = _running()
-    if found and found[2] != BUILD:
-        if should_replace((__version__, BUILD), (found[3], found[2])):
-            print(f"A manager from before an update ({found[3] or '?'}) is running; replacing it with {__version__}.", flush=True)
-            found = None if replace_old(found) else _running()
-        else:
-            print(f"A newer manager ({found[3]}) is already running; opening it instead of this one ({__version__}).",
-                  flush=True)
-    if found:
-        print(f"The manager is already running: {found[0]}")
-        if not args.no_window:
-            open_window(found[0], wait=False)
-        return 0
 
-    from .manager_server import ManagerApp, ManagerHTTPServer
+def _bind(app, port: int, retries: int):
+    from .manager_server import ManagerHTTPServer
+
+    for i in range(max(1, retries)):
+        try:
+            return ManagerHTTPServer(app, "127.0.0.1", port)
+        except OSError:
+            if i == retries - 1:
+                raise
+            time.sleep(0.5)  # the old copy is still letting go of its port
+
+
+def _wait_idle(app) -> None:
+    """Keep serving until nobody has looked at the page for a while (a tab we can't watch)."""
+    while True:
+        time.sleep(2)
+        if app.jobs.running():
+            app.touch()
+        elif time.monotonic() - app.last_seen > IDLE_SECONDS:
+            return
+
+
+def run_app(core, args) -> int:
+    """Start the server and show the window. `args` comes from launcher_app.main()."""
+    from . import selfupdate
+    from .manager_server import BUILD, ManagerApp
     from .profiles import ProfileStore
 
-    app = ManagerApp(ProfileStore(args.profiles))
-    server = ManagerHTTPServer(app, "127.0.0.1", args.port)
+    install_desktop_entry()
+    view_q = f"&view={args.view}" if getattr(args, "view", None) else ""
+    resume = _resume_info() if getattr(args, "resume", False) else None
+    found = None if resume else _running()
+    if found and found[2] != BUILD:
+        if should_replace((__version__, BUILD), (found[3], found[2])):
+            print(f"An app from before an update ({found[3] or '?'}) is running; replacing it with {__version__}.", flush=True)
+            found = None if replace_old(found) else _running()
+        else:
+            print(f"A newer app ({found[3]}) is already running; opening it instead of this one ({__version__}).",
+                  flush=True)
+    if found:
+        print(f"The app is already running: {found[0]}")
+        if not args.no_window:
+            open_window(found[0] + view_q, wait=False)
+        return 0
+
+    app = ManagerApp(ProfileStore(args.profiles), token=resume[1] if resume else None, core=core)
+    server = _bind(app, resume[0] if resume else args.port, 40 if resume else 1)
     server.start()
     write_state(server.url, app.token)
 
-    def shutdown_for_newer() -> None:
-        time.sleep(0.3)  # let the "ok" reach the new manager first
-        while any(j.kind != "launch" for j in app.jobs.running()):
-            time.sleep(0.5)
+    def stop_serving() -> None:
         server.shutdown()
         server.server_close()
         if app.remote_srv:
             app.remote_srv.shutdown()
             app.remote_srv.server_close()
+
+    def shutdown_for_newer() -> None:
+        time.sleep(0.3)  # let the "ok" reach the new app first
+        while any(j.kind != "launch" for j in app.jobs.running()):
+            time.sleep(0.5)
+        stop_serving()
         clear_state()
         os._exit(0)
     app.on_shutdown = shutdown_for_newer
+
+    def restart_into(exe: Path) -> None:
+        """A newer version was installed: become it. The open window reconnects by itself (same port and token)."""
+        time.sleep(1.5)  # let the page see "restarting"
+        argv = [a for a in sys.argv[1:] if a != "--resume"] + ["--resume"]
+        if not sys.platform.startswith("win"):
+            selfupdate.exec_new(exe, argv)  # same process id, new program: also right under systemd
+        stop_serving()
+        selfupdate.relaunch(exe, argv)
+        os._exit(0)
+    app.launcher.relaunch_fn = restart_into
+
     def start_remote() -> None:  # phone access, if it's on in Settings (asks Tailscale: can take seconds)
         app.apply_remote()
         if app.remote_srv:
@@ -357,26 +371,31 @@ def main(argv: list[str] | None = None) -> int:
 
         threading.Thread(target=start_remote, name="remote-start", daemon=True).start()
     app.keep_remote_up()
+    if core.self_update_enabled():
+        app.launcher.start_update_check()
     print(f"{TITLE} running at {server.url}", flush=True)
+    started = time.monotonic()
     try:
         if args.no_window:
             while True:
                 time.sleep(3600)
-        elif not open_window(server.url, wait=True):
-            # a normal browser tab: we can't tell when it closes, so keep serving
-            print("Opened in your browser. Press Ctrl+C here to stop the manager.", flush=True)
-            while True:
-                time.sleep(3600)
+        reconnected = False
+        if resume:  # restarted by an update: the window that was open should come back on its own
+            while time.monotonic() - started < 12 and not reconnected:
+                time.sleep(0.5)
+                reconnected = app.last_seen > started
+        if reconnected:
+            _wait_idle(app)
+        elif not open_window(server.url + view_q, wait=True):
+            # a normal browser tab (or a window handed to a running browser): we can't tell when it closes
+            print("Opened in your browser; this quits a few minutes after the page is closed.", flush=True)
+            _wait_idle(app)
     except KeyboardInterrupt:
         pass
     finally:
         while any(j.kind != "launch" for j in app.jobs.running()):  # don't cut a copy off halfway
             time.sleep(0.5)
-        server.shutdown()
-        server.server_close()
-        if app.remote_srv:
-            app.remote_srv.shutdown()
-            app.remote_srv.server_close()
+        stop_serving()
         clear_state()
         # The window closed but phone access should carry on: hand over to the background service.
         from . import remote
@@ -384,6 +403,13 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_window and app.settings.remote_enabled and remote.service_enabled() and not remote.service_active():
             remote.start_service()
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`lynx-manager` and `--lynx-manager` are the same single app now."""
+    from .launcher_app import main as app_main
+
+    return app_main(argv)
 
 
 if __name__ == "__main__":

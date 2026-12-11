@@ -206,10 +206,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import publisher
 
         return publisher.main(args_in[1:])
-    if args_in[:1] == ["--lynx-manager"]:  # the frozen exe doubling as lynx-manager
-        from . import manager_app
-
-        return manager_app.main(args_in[1:])
+    if args_in[:1] == ["--lynx-manager"]:  # the manager used to be a separate program: same app now
+        args_in = args_in[1:]
+        argv = args_in
     ap = argparse.ArgumentParser(prog="LynxModLauncher", description=f"{APP_NAME} {__version__}")
     ap.add_argument("--manifest-url", help="override the built-in manifest URL")
     ap.add_argument("--game-dir", type=Path, help="Valheim folder (skips Steam detection)")
@@ -219,9 +218,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--headless", action="store_true", help="update and launch without a window")
     ap.add_argument("--print-launch", action="store_true", help="with --headless: print the launch command instead of running it")
     ap.add_argument("--no-self-update", action="store_true", help="don't check for a newer launcher")
+    ap.add_argument("--no-window", action="store_true", help="just run the app's server (phone access) and print its address")
+    ap.add_argument("--port", type=int, default=0, help="port for the app's server (default: any free one)")
+    ap.add_argument("--profiles", type=Path, help="manager profile folder (default: <data-dir>/profiles)")
+    ap.add_argument("--view", choices=["simple", "advanced"], help="open in this view this time (Settings sets the default)")
+    ap.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)  # restarted by a self-update
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--version", action="version", version=__version__)
-    args = ap.parse_args(argv)
+    args = ap.parse_args(args_in if argv is None else argv)
+    if args.data_dir:
+        os.environ["LYNX_HOME"] = str(args.data_dir)  # everything (profiles, state, logs) follows the data folder
 
     url = args.manifest_url or os.environ.get("LYNX_MANIFEST_URL") or build_config.MANIFEST_URL
     data_dir = args.data_dir or user_data_dir()
@@ -232,9 +238,16 @@ def main(argv: list[str] | None = None) -> int:
         selfupdate.cleanup_old()
 
     if not (args.sync_only or args.headless):
-        from .gui import run_gui
+        if getattr(sys, "frozen", False):
+            # Programs we start (the browser, xdg-open, tailscale, systemctl) must not inherit the
+            # app's bundled libraries. Our own process already loaded its libraries, so this is safe.
+            clean = doorstop.child_env()
+            os.environ.clear()
+            os.environ.update(clean)
+        log.info("starting (%s)", " ".join(args_in) or "window")
+        from .manager_app import run_app
 
-        return run_gui(core, log_path, sys.argv[1:])
+        return run_app(core, args)
 
     if args.headless:
         info = core.check_self_update()

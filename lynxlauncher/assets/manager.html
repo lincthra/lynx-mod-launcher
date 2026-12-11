@@ -1854,6 +1854,9 @@ async function launcherCards(card, reload) {
   up.append(l5);
 }
 
+// the app quits a few minutes after its page is gone: this tells it we're still here
+setInterval(() => { fetch("/api/ping", { headers: { "X-Lynx-Token": TOKEN } }).catch(() => {}); }, 20000);
+
 // start: the simple view for everyone on this computer, unless Settings says otherwise;
 // a phone always gets the manager
 (async () => {

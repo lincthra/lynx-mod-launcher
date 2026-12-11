@@ -228,9 +228,13 @@ class ManagerApp:
         self.gale_db = gale_db
         self.open_folder_fn = open_folder_fn
         self.lock = threading.Lock()  # profile changes one at a time
+        self.last_seen = time.monotonic()  # the last time a page talked to us (the app quits when nobody does)
         from .launcher_api import LauncherService
 
         self.launcher = LauncherService(self, core)  # the Simple view's half: sync, update, launch the pack
+
+    def touch(self) -> None:
+        self.last_seen = time.monotonic()
 
     # GET
     def state(self) -> dict:
@@ -890,6 +894,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._token_ok(query, allow_query=(method == "GET")):
             self._json(401, {"error": "not signed in"})
             return
+        app.touch()
         if self.server.remote and len(parts) > 1 and (parts[1] in LOCAL_ONLY or parts[-1] in LOCAL_ONLY) \
                 and not (method == "GET" and parts[1] == "settings"):
             self._json(403, {"error": "That only works on the computer itself."})

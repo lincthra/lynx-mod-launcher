@@ -145,3 +145,15 @@ def relaunch(exe: Path, argv: list[str]) -> None:
         kwargs["start_new_session"] = True
     log.info("relaunching %s", exe)
     subprocess.Popen([str(exe), *argv], **kwargs)
+
+
+def exec_new(exe: Path, argv: list[str]) -> None:
+    """Replace this process with the (new) exe: same process id, so a service manager keeps tracking it.
+
+    Not for Windows, which can't exec; use relaunch() there.
+    """
+    env = child_env()
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # don't reuse this process's unpacked bundle
+    log.info("restarting into %s", exe)
+    os.chdir(exe.parent)
+    os.execve(str(exe), [str(exe), *argv], env)
