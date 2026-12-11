@@ -273,3 +273,11 @@ def test_menu_entry_is_one_launcher_entry_and_the_old_manager_entry_goes(tmp_pat
     (apps / "lynx-mod-launcher.desktop").write_text("[Desktop Entry]\nName=Mine\n")
     manager_app.install_desktop_entry()
     assert "Name=Mine" in (apps / "lynx-mod-launcher.desktop").read_text()
+
+
+def test_window_is_slim_for_the_launcher_and_big_for_the_manager():
+    from lynxlauncher import manager_app
+
+    assert manager_app.window_size("simple") == manager_app.SIMPLE_SIZE and manager_app.SIMPLE_SIZE[0] < 700
+    assert manager_app.window_size("advanced") == (1180, 780)
+    assert manager_app.window_size("") == manager_app.SIMPLE_SIZE  # unknown = the launcher, like the default view

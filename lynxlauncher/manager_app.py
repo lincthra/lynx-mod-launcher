@@ -218,7 +218,15 @@ def find_chromium() -> str | None:
     return None
 
 
-def open_window(url: str, wait: bool) -> bool:
+SIMPLE_SIZE = (580, 540)     # the slim launcher window
+ADVANCED_SIZE = (1180, 780)  # the manager
+
+
+def window_size(view: str | None) -> tuple[int, int]:
+    return ADVANCED_SIZE if view == "advanced" else SIMPLE_SIZE
+
+
+def open_window(url: str, wait: bool, size: tuple[int, int] = ADVANCED_SIZE) -> bool:
     """Show the manager. With wait=True, block until that window closes (where we can tell).
 
     Returns True if we could wait for the window, False if it went to a browser we can't track.
@@ -227,7 +235,7 @@ def open_window(url: str, wait: bool) -> bool:
         import webview  # type: ignore
 
         if wait:
-            webview.create_window(TITLE, url, width=1180, height=780, min_size=(720, 480))
+            webview.create_window(TITLE, url, width=size[0], height=size[1], min_size=(min(size[0], 480), min(size[1], 420)))
             webview.start(icon=str(icon_file()))
             return True
     except Exception as e:  # noqa: BLE001 - not installed, or no GTK/Qt/WebView2 backend
@@ -237,7 +245,7 @@ def open_window(url: str, wait: bool) -> bool:
     chrome = find_chromium()
     if chrome:
         profile = Path(tempfile.gettempdir()) / "lynx-manager-window"
-        cmd = [chrome, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1180,780", "--no-first-run",
+        cmd = [chrome, f"--app={url}", f"--user-data-dir={profile}", f"--window-size={size[0]},{size[1]}", "--no-first-run",
                "--no-default-browser-check", f"--class={APP_ID}"]
         log.info("opening a window with %s", chrome)
         started = time.monotonic()
@@ -311,6 +319,7 @@ def run_app(core, args) -> int:
 
     install_desktop_entry()
     view_q = f"&view={args.view}" if getattr(args, "view", None) else ""
+    size = window_size(getattr(args, "view", None) or core.settings.start_view)  # slim launcher, or the big manager
     resume = _resume_info() if getattr(args, "resume", False) else None
     found = None if resume else _running()
     if found and found[2] != BUILD:
@@ -323,7 +332,7 @@ def run_app(core, args) -> int:
     if found:
         print(f"The app is already running: {found[0]}")
         if not args.no_window:
-            open_window(found[0] + view_q, wait=False)
+            open_window(found[0] + view_q, wait=False, size=size)
         return 0
 
     app = ManagerApp(ProfileStore(args.profiles), token=resume[1] if resume else None, core=core)
@@ -386,7 +395,7 @@ def run_app(core, args) -> int:
                 reconnected = app.last_seen > started
         if reconnected:
             _wait_idle(app)
-        elif not open_window(server.url + view_q, wait=True):
+        elif not open_window(server.url + view_q, wait=True, size=size):
             # a normal browser tab (or a window handed to a running browser): we can't tell when it closes
             print("Opened in your browser; this quits a few minutes after the page is closed.", flush=True)
             _wait_idle(app)

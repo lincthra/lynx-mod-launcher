@@ -1672,7 +1672,15 @@ refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 
 
 // -- the app: Simple view (the launcher) and Advanced view (the manager) ---------------------------------
 let view = null, lstate = null, simpleStarted = false, syncing = false;
+function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
+  if (!LOCAL || v === "settings" || sizedFor === v) return;
+  const first = sizedFor === null; sizedFor = v;
+  if (first) return;  // the window was opened at the right size already
+  try { if (v === "advanced") window.resizeTo(1180, 780); else window.resizeTo(580, 540); } catch (e) { /* ignore */ }
+}
+let sizedFor = null;
 function showView(v) {
+  resizeFor(v);
   view = v;
   $("simple").hidden = v !== "simple";
   document.querySelector(".app").hidden = v !== "advanced";
