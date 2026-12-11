@@ -92,7 +92,7 @@ Four stages, each usable on its own; the order matters:
 3. Players: Simple/Advanced modes in one app; subscribed profiles locked but personal
    configs (keybinds, UI) kept; lml:// invites + https invite page + QR codes;
    two-click subscribe with trust warning; profile page shows server status/players
-   (Launch "wait for the server?" is DONE, v0.3.7+).
+   (Launch "wait for the server?" is DONE, unreleased after v0.3.7).
 4. More games: game definitions (Steam app, exe, BepInExPack name, communities);
    log readers per loader (BepInEx 5, BepInEx 6, MelonLoader); unknown log format
    falls back to a plain "starting..." screen; Hexium as a source for every game.
