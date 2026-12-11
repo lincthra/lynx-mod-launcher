@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lynx Mod Manager</title>
+<title>Lynx Mod Launcher</title>
 <meta name="theme-color" content="#14181c">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/assets/icons/lynx-192.png">
@@ -123,6 +123,35 @@ textarea { width: 100%; min-height: 90px; background: var(--bg); border: 1px sol
 .launchbox .bar.spin i { width: 30%; animation: spin 1.3s infinite ease-in-out; }
 .launchbox .det { color: var(--muted); min-height: 1.4em; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .launchbox .err2 { color: var(--amber); font-size: 13px; min-height: 1.2em; }
+
+/* Simple view: the launcher */
+#simple { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.sv { position: relative; width: min(520px, 96vw); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px 18px; }
+.sv .gear { position: absolute; top: 10px; right: 10px; border: 0; background: none; font-size: 20px; padding: 4px 8px; color: var(--muted); }
+.sv .gear:hover { color: var(--fg); }
+.sv .head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.sv .head img { width: 48px; height: 48px; }
+.sv h1 { font-size: 20px; margin: 0; }
+.sv .ver { color: var(--muted); font-size: 12px; }
+.sv #sv-status { font-size: 15px; margin: 4px 0 8px; }
+.sv .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.sv .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .25s; }
+.sv .bar.spin i { width: 30%; animation: spin 1.3s infinite ease-in-out; }
+.sv .det { color: var(--muted); font-size: 13px; min-height: 2.8em; margin: 8px 0 10px; white-space: pre-wrap; }
+.sv .btns { display: flex; gap: 8px; align-items: center; }
+.sv .btns .grow { flex: 1; }
+.sv .srv { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 13px; min-height: 1.4em; }
+.sv .srv .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.sv .srv .dot.on { background: var(--green-hi); } .sv .srv .dot.off { background: var(--red); }
+.sv .foot { display: flex; justify-content: space-between; margin-top: 12px; font-size: 12px; }
+.sv a { color: var(--muted); cursor: pointer; } .sv a:hover { color: var(--fg); }
+.sv .helpmenu { position: absolute; background: var(--raise); border: 1px solid var(--border); border-radius: 8px; padding: 4px; z-index: 5; display: grid; }
+.sv .helpmenu button { text-align: left; border: 0; background: none; }
+.sv #sv-folder input { margin: 6px 0 8px; }
+#settings-page { max-width: 760px; margin: 0 auto; padding: 16px 20px 40px; }
+#settings-page .back { margin-bottom: 8px; }
+.card select { margin-left: 8px; }
+.card .line.row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 760px) { .tools .lbl { display: none; } .filter { flex-wrap: wrap; } }
 .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); }
 .tab { border: 0; border-radius: 6px 6px 0 0; background: none; padding: 8px 14px; color: var(--muted); }
@@ -256,12 +285,41 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
 </style>
 </head>
 <body>
-<div class="app">
+<div id="simple" hidden>
+  <div class="sv">
+    <button class="gear" id="sv-gear" title="Settings" aria-label="Settings">⚙</button>
+    <div class="head"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Launcher</h1><div class="ver" id="sv-ver"></div></div></div>
+    <div id="sv-status">Starting…</div>
+    <div class="bar spin" id="sv-bar"><i></i></div>
+    <div class="det" id="sv-detail"></div>
+    <div id="sv-folder" hidden>
+      <input type="text" id="sv-folder-in" placeholder="Valheim folder (the one with valheim.exe)" spellcheck="false">
+      <div class="btns"><button class="primary" id="sv-folder-ok">Use this folder</button></div>
+    </div>
+    <div class="btns">
+      <button id="sv-help">Help ▾</button>
+      <span class="grow"></span>
+      <button id="sv-check" disabled>Check again</button>
+      <button class="primary" id="sv-launch" disabled>Launch</button>
+    </div>
+    <div class="helpmenu" id="sv-helpmenu" hidden>
+      <button id="sv-diag">Save diagnostics to the Desktop…</button>
+      <button id="sv-logs">Open logs folder</button>
+    </div>
+    <div class="srv" id="sv-srv" hidden><span class="dot" id="sv-dot"></span><span id="sv-srvtext"></span></div>
+    <div class="foot"><span></span><a id="sv-adv">Advanced view ›</a></div>
+  </div>
+</div>
+<div id="settings-view" hidden>
+  <div id="settings-page"><button class="back" id="settings-back">‹ Back</button><div class="setbody" id="simple-set-body"></div></div>
+</div>
+<div class="app" hidden>
   <aside id="side">
-    <header class="brand"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Manager</h1><div class="ver">version __LYNX_VERSION__</div></div></header>
+    <header class="brand"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Launcher</h1><div class="ver">version __LYNX_VERSION__</div></div></header>
     <div class="plist" id="plist"></div>
     <footer>
       <button id="btn-publish">⇪ Publish &amp; server</button>
+      <button id="btn-simple" hidden>‹ Simple view</button>
       <button id="btn-settings">⚙ Settings</button>
       <button id="btn-new">New empty profile</button>
       <button id="btn-import" class="primary">Import from Gale…</button>
@@ -470,6 +528,18 @@ function toast(text, kind, ms) {
   if (ms !== 0) setTimeout(() => t.remove(), ms || (kind === "error" ? 9000 : 4000));
   return t;
 }
+function noteToast(text) {
+  const n = toast("Note", null, 0);
+  n.appendChild(el("pre", null, text));
+  const opt = text.split("\n").find(l => l.includes("winhttp"));  // Proton's Steam launch option, to paste
+  if (opt) {
+    const c = el("button", null, "Copy the launch option");
+    c.onclick = async (e) => { e.stopPropagation(); try { await navigator.clipboard.writeText(opt.trim()); toast("Copied."); } catch (err) { toast("Select the line and copy it by hand.", "error"); } };
+    n.appendChild(c);
+  }
+  const x = el("button", null, "Got it"); x.onclick = () => n.remove(); n.appendChild(x);
+  return n;
+}
 function watchJob(id, title, onDone) {
   const t = el("div", "toast"); const label = el("div", null, title); const bar = el("div", "bar spin"); bar.appendChild(el("i"));
   t.append(label, bar); $("toasts").appendChild(t);
@@ -484,7 +554,7 @@ function watchJob(id, title, onDone) {
     const changes = job.result.changes || [];
     const done = toast(title + ": done" + (changes.length ? "" : ""), null, changes.length ? 8000 : 4000);
     if (changes.length) done.appendChild(el("pre", null, changes.join("\n")));
-    for (const w of (job.result.warnings || [])) { const n = toast("Note", null, 0); n.appendChild(el("pre", null, w)); n.onclick = () => n.remove(); }
+    for (const w of (job.result.warnings || [])) noteToast(w);
     if (onDone) onDone(job.result);
   };
   tick();
@@ -729,13 +799,12 @@ $("btn-delete").onclick = () => confirmBox("Delete " + current + "?", "It's move
   async () => { await api("POST", P(current) + "/delete", {}); current = null; await refresh(); toast("Moved to the trash folder."); });
 $("btn-open").onclick = () => api("POST", P(current) + "/open", {}).catch(e => toast(e.message, "error"));
 $("btn-game").onclick = () => api("POST", "open-game", {}).catch(e => toast(e.message, "error"));
-$("btn-launch").onclick = async () => {
-  const name = current;
+async function launchFlow(checkPath, launchPath, name) {
   try {
-    // like the launcher: if the game server looks offline, offer to wait for it
+    // if the game server looks offline, offer to wait for it
     let wait = false;
     let chk = null;
-    try { chk = await api("POST", P(name) + "/launch-check", {}); } catch (e) { /* can't tell: just launch */ }
+    try { chk = await api("POST", checkPath, {}); } catch (e) { /* can't tell: just launch */ }
     if (chk && chk.known && !chk.online) {
       const srv = chk.name ? chk.name.charAt(0).toUpperCase() + chk.name.slice(1) : "The server";
       const pick = await new Promise(resolve => {
@@ -751,10 +820,11 @@ $("btn-launch").onclick = async () => {
       if (pick === "cancel") return;
       wait = pick === "wait";
     }
-    const r = await api("POST", P(name) + "/launch", { wait });
+    const r = await api("POST", launchPath, { wait });
     launchOverlay(r.job, name);
   } catch (e) { toast(e.message, "error"); }
-};
+}
+$("btn-launch").onclick = () => { const n = current; return launchFlow(P(n) + "/launch-check", P(n) + "/launch", n); };
 
 // -- launch overlay: the same progress the launcher's splash shows ---------------------------
 let launchTimer = null;
@@ -780,7 +850,7 @@ function launchOverlay(id, name) {
       bar.className = "bar"; bar.firstChild.style.width = "0"; $("ln-hide").textContent = "Close"; return;
     }
     for (const w of ((job.result || {}).warnings || [])) {
-      if (!d.dataset.warned) { d.dataset.warned = "1"; const n = toast("Note", null, 0); n.appendChild(el("pre", null, w)); n.onclick = () => n.remove(); }
+      if (!d.dataset.warned) { d.dataset.warned = "1"; noteToast(w); }
     }
     if (x.phase === "server") {
       $("ln-status").textContent = job.message || "Waiting for the server…";
@@ -1493,13 +1563,14 @@ function followPub(id, text, action) {
 }
 
 // -- settings: phone access ----------------------------------------------------------------------
-async function loadSettings() {
-  const body = $("set-body"); body.replaceChildren(el("div", "empty", "Loading…"));
+async function loadSettings(target) {
+  const body = target || $("set-body"); body.replaceChildren(el("div", "empty", "Loading…"));
   let st;
   try { st = await api("GET", "settings"); } catch (e) { body.replaceChildren(el("div", "empty", e.message)); return; }
   body.replaceChildren();
   const r = st.remote, ts = st.tailscale;
   const card = (title, text) => { const c = el("div", "card"); c.append(el("h3", null, title)); if (text) c.append(el("p", null, text)); body.appendChild(c); return c; };
+  if (LOCAL) await launcherCards(card, () => loadSettings(body));
 
   const phone = card("Phone access", "Use the manager from your phone over Tailscale: browse, install, update, publish and restart the server. Only devices in your tailnet can reach it, and they need the password.");
   if (st.is_remote) {
@@ -1598,6 +1669,202 @@ if (!LOCAL) {
 api("GET", "publish").then(st => { legacyPub = st; $("pubbadge").hidden = !isPublished({ name: current }); if (st.managed_profile) refresh(); }).catch(() => {});
 
 refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 0));
+
+// -- the app: Simple view (the launcher) and Advanced view (the manager) ---------------------------------
+let view = null, lstate = null, simpleStarted = false, syncing = false;
+function showView(v) {
+  view = v;
+  $("simple").hidden = v !== "simple";
+  document.querySelector(".app").hidden = v !== "advanced";
+  $("settings-view").hidden = v !== "settings";
+  $("btn-simple").hidden = !LOCAL;
+  if (v === "simple") simpleInit();
+  if (v === "advanced") refresh().catch(() => {});
+}
+let viewBeforeSettings = "simple";
+function openSettings() {
+  viewBeforeSettings = view === "settings" ? viewBeforeSettings : view;
+  if (view === "advanced") { showPage("settings"); return; }
+  showView("settings"); loadSettings($("simple-set-body"));
+}
+$("settings-back").onclick = () => showView(viewBeforeSettings);
+$("btn-simple").onclick = () => { $("side").classList.remove("open"); showView("simple"); };
+$("sv-adv").onclick = () => showView("advanced");
+$("sv-gear").onclick = openSettings;
+
+async function pollJob(id, onTick) {
+  for (;;) {
+    let job;
+    try { job = await api("GET", "jobs/" + id); } catch (e) { await new Promise(r => setTimeout(r, 1000)); continue; }
+    if (onTick) onTick(job);
+    if (job.state !== "running") return job;
+    await new Promise(r => setTimeout(r, 300));
+  }
+}
+function svSet(status, detail, bar) {
+  if (status != null) $("sv-status").textContent = status;
+  if (detail != null) $("sv-detail").textContent = detail;
+  if (bar !== undefined) {  // null = busy stripe, number 0..1 = progress
+    const b = $("sv-bar"); if (bar === null) { b.className = "bar spin"; b.firstChild.style.width = ""; }
+    else { b.className = "bar"; b.firstChild.style.width = Math.round(bar * 100) + "%"; }
+  }
+}
+async function simpleInit() {
+  if (simpleStarted) return;
+  simpleStarted = true;
+  $("sv-ver").textContent = "v" + (lstate ? lstate.version : "");
+  try { lstate = await api("GET", "launcher/state"); } catch (e) { svSet("Couldn't reach the app.", e.message, 0); return; }
+  $("sv-ver").textContent = "v" + lstate.version;
+  showServer(lstate.server);
+  setInterval(pollServer, 20000);
+  if (["checking", "downloading", "available", "ready"].includes(lstate.update.state)) { await waitForSelfUpdate(); return; }
+  await simpleStart();
+}
+async function simpleStart() {
+  if (!lstate.game_found) {
+    svSet("Couldn't find Valheim automatically.", "Paste the Valheim folder (the one that contains valheim.exe or valheim.x86_64).", 0);
+    $("sv-folder").hidden = false; return;
+  }
+  $("sv-folder").hidden = true;
+  await simpleSync();
+}
+async function updateStep() {  // one look at the update; null = the app is restarting (connection lost)
+  try { return (await api("GET", "launcher/state")).update; } catch (e) { return null; }
+}
+async function reloadWhenBack() {
+  for (;;) { await new Promise(r => setTimeout(r, 1000)); try { await api("GET", "ping"); location.reload(); return; } catch (e) { /* not up yet */ } }
+}
+async function waitForSelfUpdate() {
+  svSet("Updating the launcher…", "", null);
+  for (let i = 0; ; i++) {
+    const st = await updateStep();
+    if (st === null) { svSet("Restarting the launcher…", "", null); await reloadWhenBack(); return; }
+    if (st.state === "downloading") svSet("Updating the launcher to v" + st.version + "…", "", st.progress);
+    else if (st.state === "ready") svSet("Restarting the launcher…", "", null);
+    else if (st.state === "failed") { svSet(null, "The launcher update failed (" + st.error + "); continuing with this version."); break; }
+    else if (st.state === "uptodate" || st.state === "idle" || (st.state === "available" && i > 20)) break;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  lstate = await api("GET", "launcher/state");
+  await simpleStart();
+}
+async function simpleSync() {
+  if (syncing) return;
+  syncing = true; $("sv-launch").disabled = true; $("sv-check").disabled = true;
+  svSet("Checking for updates…", "", null);
+  let job;
+  try {
+    const r = await api("POST", "launcher/sync", {});
+    job = await pollJob(r.job, j => {
+      const d = j.detail || {};
+      if (d.phase === "manifest") svSet("Checking for updates…", "", null);
+      else if (d.phase === "scan") svSet("Checking your files…", "", d.total ? d.done / d.total : null);
+      else if (d.phase === "download") svSet("Downloading… " + fmtSize(d.done) + " of " + fmtSize(d.total), "", d.total ? d.done / d.total : null);
+      else if (d.phase === "apply") svSet("Installing…", "", d.total ? d.done / d.total : null);
+    });
+  } catch (e) { syncing = false; $("sv-check").disabled = false; svSet("Couldn't check for updates.", e.message, 0); return; }
+  syncing = false;
+  $("sv-check").disabled = false;
+  if (job.state === "error") { svSet("Couldn't update the mods.", job.message, 0); return; }
+  const r = job.result;
+  let detail = r.detail || "";
+  if (r.can_launch) { $("sv-launch").disabled = false; $("sv-launch").focus(); if (!r.ok && !detail.includes("still launch")) detail += " You can still launch with the mods you already have."; }
+  else detail = (detail ? detail + "\n" : "") + "The mods haven't been downloaded yet, so there's nothing to launch.";
+  svSet(r.headline, detail.trim(), 1);
+  pollServer();
+}
+function showServer(s) {
+  const row = $("sv-srv");
+  if (!s || !s.known) { row.hidden = true; return; }
+  row.hidden = false;
+  $("sv-dot").className = "dot " + (s.online ? "on" : "off");
+  $("sv-srvtext").textContent = s.text || (s.online ? "Server online" : "Server offline or starting up");
+}
+async function pollServer() { try { lstate = await api("GET", "launcher/state"); showServer(lstate.server); } catch (e) { /* offline is fine */ } }
+$("sv-check").onclick = simpleSync;
+$("sv-launch").onclick = () => launchFlow("launcher/launch-check", "launcher/launch", "Valheim");
+$("sv-folder-ok").onclick = async () => {
+  try { lstate = await api("POST", "launcher/game-dir", { path: $("sv-folder-in").value }); await simpleStart(); }
+  catch (e) { toast(e.message, "error"); }
+};
+$("sv-help").onclick = (e) => { e.stopPropagation(); const m = $("sv-helpmenu"); m.hidden = !m.hidden; const r = $("sv-help").getBoundingClientRect(); m.style.left = r.left + "px"; m.style.top = (r.bottom + 4) + "px"; };
+document.addEventListener("click", () => { $("sv-helpmenu").hidden = true; });
+$("sv-logs").onclick = () => api("POST", "launcher/open-logs", {}).catch(e => toast(e.message, "error"));
+$("sv-diag").onclick = async () => {
+  try {
+    toast("Saving diagnostics… this takes a few seconds.");
+    const r = await api("POST", "launcher/diagnostics", {});
+    const job = await pollJob(r.job);
+    if (job.state === "error") { toast("Couldn't save diagnostics: " + job.message, "error"); return; }
+    toast("Saved " + job.result.name + " to " + job.result.folder + ". Send that file to whoever runs your server; it has logs and file names, no passwords.", null, 15000);
+  } catch (e) { toast(e.message, "error"); }
+};
+
+// launcher settings cards (shown at the top of Settings, on this computer only)
+async function launcherCards(card, reload) {
+  let ls;
+  try { ls = await api("GET", "launcher/state"); } catch (e) { return; }
+  const save = async (body) => { try { await api("POST", "launcher/settings", body); lstate = await api("GET", "launcher/state"); } catch (e) { toast(e.message, "error"); } };
+
+  const app = card("This app", "Lynx Mod Launcher v" + ls.version + ". Simple is the launcher: update the mods and press Launch. Advanced is the mod manager (profiles, mods, publishing).");
+  const l1 = el("div", "line row2"); l1.append("Opens in");
+  const sel = el("select"); for (const [v, t] of [["simple", "Simple"], ["advanced", "Advanced"]]) { const o = el("option", null, t); o.value = v; sel.appendChild(o); }
+  sel.value = ls.start_view; sel.onchange = () => save({ start_view: sel.value }).then(() => toast("Saved. It opens in " + sel.value + " next time."));
+  l1.append(sel);
+  const sw = el("button", null, view === "advanced" || viewBeforeSettings === "advanced" ? "Switch to Simple now" : "Switch to Advanced now");
+  sw.onclick = () => showView(sw.textContent.includes("Simple") ? "simple" : "advanced");
+  l1.append(sw); app.append(l1);
+
+  const game = card("Valheim");
+  const l2 = el("div", "line"); const inp = el("input"); inp.type = "text"; inp.value = ls.game_dir; inp.placeholder = "Valheim folder (the one with valheim.exe)";
+  const ok = el("button", null, "Save folder"); ok.style.marginTop = "6px";
+  ok.onclick = async () => { try { await api("POST", "launcher/game-dir", { path: inp.value }); toast("Saved."); } catch (e) { toast(e.message, "error"); } };
+  l2.append(inp, ok); game.append(l2);
+  const l3 = el("div", "line row2"); l3.append("How to start Valheim");
+  const mode = el("select"); for (const [v, t] of [["auto", "Automatic (recommended)"], ["steam", "Through Steam"], ["direct", "Directly (Windows only)"]]) { const o = el("option", null, t); o.value = v; mode.appendChild(o); }
+  mode.value = ls.launch_mode; mode.onchange = () => save({ launch_mode: mode.value }).then(() => toast("Saved."));
+  l3.append(mode); game.append(l3);
+
+  const up = card("Updates", "The app keeps itself up to date: it checks when it starts and installs a newer version by itself.");
+  const l4 = el("div", "line"); const sw2 = el("button", "switch" + (ls.auto_update ? " on" : ""));
+  sw2.onclick = async () => { await save({ auto_update: !ls.auto_update }); reload(); };
+  l4.append(sw2, el("span", null, ls.auto_update ? "Update automatically" : "Updates are off"));
+  up.append(l4);
+  const l5 = el("div", "line");
+  if (!ls.can_self_update) l5.append(el("span", null, "This copy of the app is run from source, so it doesn't update itself."));
+  else {
+    const chk = el("button", null, "Check for updates now"); const out = el("span", null, " ");
+    chk.onclick = async () => {
+      try {
+        await api("POST", "launcher/self-update", { action: "check" }); out.textContent = " Checking…";
+        for (;;) {
+          await new Promise(r => setTimeout(r, 500));
+          const st = await updateStep();
+          if (st === null) { out.textContent = " Restarting…"; await reloadWhenBack(); return; }
+          if (st.state === "downloading") out.textContent = " Downloading v" + st.version + "… " + Math.round(st.progress * 100) + "%";
+          else if (st.state === "failed") { out.textContent = " The update failed: " + st.error; break; }
+          else if (st.state === "ready") out.textContent = " Restarting…";
+          else if (st.state === "available") { out.textContent = " v" + st.version + " is available; it installs when nothing else is running."; break; }
+          else if (st.state !== "checking") { out.textContent = " You're up to date."; break; }
+        }
+      } catch (e) { toast(e.message, "error"); }
+    };
+    l5.append(chk, out);
+  }
+  up.append(l5);
+}
+
+// start: the simple view for everyone on this computer, unless Settings says otherwise;
+// a phone always gets the manager
+(async () => {
+  let v = "advanced";
+  if (LOCAL) {
+    try { lstate = await api("GET", "launcher/state"); v = new URLSearchParams(location.search).get("view") || lstate.start_view; }
+    catch (e) { v = "advanced"; }
+  }
+  if (v === "settings" && LOCAL) { showView("settings"); loadSettings($("simple-set-body")); }
+  else showView(v === "simple" ? "simple" : "advanced");
+})();
 </script>
 </body>
 </html>

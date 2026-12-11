@@ -58,6 +58,15 @@ def _build_id() -> str:
 
 BUILD = _build_id()
 ASSET = ASSETS / "manager.html"
+_PAGE_HTML: str | None = None
+
+
+def page_html() -> str:
+    """The page, read once per process: a running app always serves the page that matches its own code."""
+    global _PAGE_HTML
+    if _PAGE_HTML is None:
+        _PAGE_HTML = ASSET.read_text("utf-8")
+    return _PAGE_HTML
 LOGIN = ASSETS / "login.html"
 PUBLIC_ASSETS = ({"icon.png"} | {f"splash/f{i:02d}.png" for i in range(60)}
                  | {f"icons/lynx-{n}.png" for n in (16, 24, 32, 48, 64, 128, 192, 256, 512)})
@@ -1083,7 +1092,7 @@ class Handler(BaseHTTPRequestHandler):
             if not app.settings.session_ok(tok):
                 self._send(303, b"", "text/plain", {"Location": "/login"})
                 return
-            html = (ASSET.read_text("utf-8").replace("__LYNX_TOKEN__", tok).replace("__LYNX_VERSION__", __version__)
+            html = (page_html().replace("__LYNX_TOKEN__", tok).replace("__LYNX_VERSION__", __version__)
                     .replace("__LYNX_REMOTE__", "1"))
             self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": CSP})
             return
@@ -1095,12 +1104,14 @@ class Handler(BaseHTTPRequestHandler):
             c["lynx_token"]["httponly"] = True
             c["lynx_token"]["samesite"] = "Strict"
             c["lynx_token"]["path"] = "/"
-            self._send(303, b"", "text/plain", {"Location": "/", "Set-Cookie": c["lynx_token"].OutputString()})
+            view = (query.get("view") or [""])[0]
+            where = f"/?view={view}" if view in ("simple", "advanced", "settings") else "/"  # --view for one run
+            self._send(303, b"", "text/plain", {"Location": where, "Set-Cookie": c["lynx_token"].OutputString()})
             return
         if not self._token_ok(query, allow_query=True):
             self._send(401, "Open the manager from the launcher (or the link it printed).".encode(), "text/plain; charset=utf-8")
             return
-        html = (ASSET.read_text("utf-8").replace("__LYNX_TOKEN__", app.token).replace("__LYNX_VERSION__", __version__)
+        html = (page_html().replace("__LYNX_TOKEN__", app.token).replace("__LYNX_VERSION__", __version__)
                 .replace("__LYNX_REMOTE__", "0"))
         self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": CSP})
 
