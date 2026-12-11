@@ -66,7 +66,7 @@ MANIFEST = {  # lets a phone add the manager to its home screen as an app
     "background_color": "#14181c", "theme_color": "#14181c",
     "icons": [{"src": f"/assets/icons/lynx-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
 }
-LOCAL_ONLY = {"open", "open-game", "open-url", "settings", "shutdown"}  # things that act on this PC's desktop, or change access
+LOCAL_ONLY = {"open", "open-game", "open-url", "settings", "shutdown", "game-dir", "self-update", "diagnostics", "open-logs"}  # things that act on this PC's desktop, or change access
 CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; manifest-src 'self'")  # no secrets: served without the token
 OPEN_URL_HOSTS = ("thunderstore.io", "hexium.gg")
@@ -180,7 +180,7 @@ class ManagerApp:
                  get_bytes: Callable[[str], bytes] | None = None, download: Callable[[str, Path], None] | None = None,
                  watch_seconds: float = WATCH_SECONDS, poll_seconds: float = 0.5,
                  index=None, open_url_fn: Callable[[str], None] | None = None,
-                 settings=None, tailscale_fn: Callable[[], dict] | None = None):
+                 settings=None, tailscale_fn: Callable[[], dict] | None = None, core=None):
         self.store = store or ProfileStore()
         if get_bytes is None or download is None:
             from .http import HttpFetcher
@@ -219,6 +219,9 @@ class ManagerApp:
         self.gale_db = gale_db
         self.open_folder_fn = open_folder_fn
         self.lock = threading.Lock()  # profile changes one at a time
+        from .launcher_api import LauncherService
+
+        self.launcher = LauncherService(self, core)  # the Simple view's half: sync, update, launch the pack
 
     # GET
     def state(self) -> dict:
@@ -319,7 +322,23 @@ class ManagerApp:
         prof = self.store.get(name)
         if not prof.has_bepinex():
             raise ProfileError("This profile doesn't have BepInEx installed, so it can't launch yet.")
-        wait = bool((body or {}).get("wait"))
+
+        def save_count(count: int) -> None:
+            with self.lock:
+                fresh = type(prof).load(prof.path)
+                fresh.data["last_mod_count"] = count
+                fresh.save()
+        return self._start_launch(f"Launching {name}", prof.path, int(prof.data.get("last_mod_count") or 0), save_count,
+                                  lambda: self._server_target(prof), lambda status: self.launch_fn(prof.path, status),
+                                  bool((body or {}).get("wait")))
+
+    def _start_launch(self, title: str, path: Path, expected: int, save_count: Callable[[int], None],
+                      target_fn: Callable[[], object], launch_fn: Callable[[Callable[[str], None]], list[str]],
+                      wait: bool) -> dict:
+        """Run a launch as a job: optionally wait for the game server, start Valheim, follow its log.
+
+        Shared by manager profiles and the launcher's own synced profile.
+        """
         for j in self.jobs.running():
             if j.kind == "launch":
                 if j.detail.get("phase") == "pending":
@@ -330,7 +349,7 @@ class ManagerApp:
             def status(msg: str) -> None:
                 job.message = msg
             if wait:
-                target = self._server_target(prof)
+                target = target_fn()
                 label = (getattr(target, "name", "") or "the server") if target else ""
                 job.detail = {"phase": "server", "server": label}
                 while target is not None and not job.cancel:
@@ -345,16 +364,16 @@ class ManagerApp:
                     job.message = "Stopped waiting for the server."
                     return {"cancelled": True}
             job.message = "Starting Valheim…"
-            job.detail = {"phase": "pending", "expected": int(prof.data.get("last_mod_count") or 0)}
+            job.detail = {"phase": "pending", "expected": expected}
             started = time.time()
-            warnings = self.launch_fn(prof.path, status)
+            warnings = launch_fn(status)
             job.result = {"warnings": warnings}
-            return self._watch(job, prof, started)
-        return {"job": self.jobs.start("launch", f"Launching {name}", run).id}
+            return self._watch(job, path, started, save_count)
+        return {"job": self.jobs.start("launch", title, run).id}
 
-    def _watch(self, job: Job, prof, started: float) -> dict:
+    def _watch(self, job: Job, path: Path, started: float, save_count: Callable[[int], None]) -> dict:
         """Follow LogOutput.log like the launcher's splash does, until the mods are loaded."""
-        watcher = LaunchWatcher(prof.path / "BepInEx" / "LogOutput.log", started - 1)
+        watcher = LaunchWatcher(path / "BepInEx" / "LogOutput.log", started - 1)
         expected = job.detail.get("expected", 0)
         job.message = "Valheim is starting…"
         deadline = time.monotonic() + self.watch_seconds
@@ -369,10 +388,7 @@ class ManagerApp:
                 count = st.final or st.loaded
                 job.message = f"{count} mods loaded. Valheim is opening!" if count else "Mods loaded. Valheim is opening!"
                 if count:
-                    with self.lock:
-                        fresh = type(prof).load(prof.path)
-                        fresh.data["last_mod_count"] = count
-                        fresh.save()
+                    save_count(count)
                 return {**job.result, "loaded": count, "errors": len(st.errors)}
             time.sleep(self.poll_seconds)
         job.message = "Stopped watching. Valheim may still be starting."
@@ -905,6 +921,8 @@ class Handler(BaseHTTPRequestHandler):
                 since = int((query.get("since") or ["0"])[0] or 0)
                 data["log"], data["log_total"] = job.log[since:], len(job.log)
                 return data
+            if p == ["launcher", "state"]:
+                return app.launcher.state()
             if p == ["publish"]:
                 return app.publish_state()
             if p == ["settings"]:
@@ -966,6 +984,15 @@ class Handler(BaseHTTPRequestHandler):
             if job.kind == "launch":  # only the launch wait/watch understands cancel
                 job.cancel = True
             return {"ok": True}
+        if len(p) == 2 and p[0] == "launcher":
+            lc = app.launcher
+            handlers = {"sync": lambda: lc.sync(), "launch": lambda: lc.launch(body), "launch-check": lambda: lc.launch_check(),
+                        "game-dir": lambda: lc.set_game_dir(body), "settings": lambda: lc.save_settings(body),
+                        "self-update": lambda: lc.update_action(body), "diagnostics": lambda: lc.diagnostics(),
+                        "open-logs": lambda: lc.open_logs()}
+            if p[1] in handlers:
+                return handlers[p[1]]()
+            return None
         if p == ["publish", "unlock"]:
             return app.publish_unlock(body)
         if p == ["publish", "run"]:

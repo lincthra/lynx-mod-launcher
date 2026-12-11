@@ -28,6 +28,7 @@ class Settings:
     launch_mode: str = "auto"  # auto | steam | direct (direct = run valheim.exe without Steam -applaunch; Windows only)
     auto_update: str = "yes"   # "no" = never replace the launcher exe with a newer release
     last_mod_count: str = ""   # mods BepInEx loaded last time; sizes the splash progress bar
+    start_view: str = "simple"  # simple | advanced: which view the app opens in
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
