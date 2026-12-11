@@ -11,3 +11,4 @@
 - 2026-12-10: Wrap-up: Gale-layout rule (flattening, check Gale's real profile first) added to CLAUDE.md.
 - 2026-12-11: Toasts get a close X (all toasts via toast(); the job-progress toast is replaced by the done toast, so it has none). Unreleased until the next tag.
 - 2026-12-11: Manager Launch (and Launch on PC) now does the launcher's offline-server prompt (Wait for the server / Start now / Cancel). Wait lives in the launch job (phase 'server', polls every 5s, no time limit like the launcher; Cancel via POST jobs/<id>/cancel). No server target known = launches straight away. Not tested in a real browser/game yet.
+- 2026-12-11: Michael added Lynx.Mod.Manager.roadmap.png (4 stages: foundation, trust, players, more games). Summarised in CLAUDE.md Future goals; stage 2 manifest v2 (site mods by Owner-Name@version) is flagged as the fix that matters most. Still not started; plan before building.

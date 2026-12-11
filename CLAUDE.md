@@ -77,11 +77,32 @@ never hardcode playthrough names; it must be reusable across playthroughs.
   "not tested on Windows yet".
 
 ## Future goals (not started, do not build unasked)
-- Support other games; per-profile publishing with per-profile server status.
-- Storage beyond Michael's GitHub, so other managers can use their own accounts.
-- Simple/Advanced modes, locked subscribed profiles for regular players,
-  easy "lml://" subscribe links, and protection so a rogue manager can't push
-  malicious mods to subscribers.
+Full picture: Lynx.Mod.Manager.roadmap.png in the repo root ("from one group to anyone").
+Four stages, each usable on its own; the order matters:
+1. Foundation: per-profile publishing (own target, server, status line); storage
+   backends (GitHub releases, S3-style R2/B2, SFTP to own server, a folder); server
+   adapters per profile (mod upload, player count, restart); settings move from
+   publish.toml into each profile.
+2. Trust (before outsiders use it): manifest v2 lists site mods as Owner-Name@version
+   and the launcher downloads them from Thunderstore/Hexium itself (the fix that
+   matters most: today the pack ships every file, DLLs included); mods not from a site
+   are named and approved by the player on every change; only BepInEx/ files plus
+   doorstop files from the real BepInExPack; signed manifests (invite link carries the
+   manager's key).
+3. Players: Simple/Advanced modes in one app; subscribed profiles locked but personal
+   configs (keybinds, UI) kept; lml:// invites + https invite page + QR codes;
+   two-click subscribe with trust warning; profile page shows server status/players
+   (Launch "wait for the server?" is DONE, v0.3.7+).
+4. More games: game definitions (Steam app, exe, BepInExPack name, communities);
+   log readers per loader (BepInEx 5, BepInEx 6, MelonLoader); unknown log format
+   falls back to a plain "starting..." screen; Hexium as a source for every game.
+Anytime: "Test store", a folder on his PC as a mod source beside Thunderstore/Hexium
+(Thunderstore-style zips or unpacked builds; "update" when version or file changes;
+optional refresh on Launch; tagged "test build", never published unless he says so).
+Server hosts: Pelican/Pterodactyl done (SFTP upload, Steam query, client-API restart);
+Nitrado, AMP, G-Portal/others later. Player count is the same Steam query on any host.
+Open questions (his to decide): where invite pages live; allow personal client-only
+add-ons in locked profiles; which server host to add after Pelican.
 
 ## Working style
 - Michael reads python. After every task, give a plain-English summary of
