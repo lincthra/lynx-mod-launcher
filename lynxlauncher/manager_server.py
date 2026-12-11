@@ -213,6 +213,9 @@ class ManagerApp:
         self.token = token or secrets.token_urlsafe(24)
         self.jobs = Jobs()
         self.launch_fn = launch
+        self.server_target_fn: Callable[[Path], object] | None = None  # tests: where to ask; default find_target
+        self.server_probe_fn: Callable[[object], object] | None = None  # tests: a fake probe
+        self.server_poll_seconds = 5.0
         self.gale_db = gale_db
         self.open_folder_fn = open_folder_fn
         self.lock = threading.Lock()  # profile changes one at a time
@@ -280,19 +283,58 @@ class ManagerApp:
             return {"profile": prof.name}
         return {"job": self.jobs.start("import", f"Importing {wanted} from Gale", run).id}
 
-    def launch(self, name: str) -> dict:
+    def _server_target(self, prof):
+        if self.server_target_fn:
+            return self.server_target_fn(prof.path)
+        from . import publishctl, serverstatus
+
+        return serverstatus.find_target(prof.path, publishctl.config_path())
+
+    def _probe(self, target):
+        if self.server_probe_fn:
+            return self.server_probe_fn(target)
+        from . import serverstatus
+
+        return serverstatus.probe(target)
+
+    def launch_check(self, name: str) -> dict:
+        """Is the game server up? The page asks before Launch, to offer waiting like the launcher does."""
+        prof = self.store.get(name)
+        target = self._server_target(prof)
+        if target is None:
+            return {"known": False}
+        st = self._probe(target)
+        return {"known": True, "online": bool(st.online), "name": getattr(target, "name", "") or ""}
+
+    def launch(self, name: str, body: dict | None = None) -> dict:
         prof = self.store.get(name)
         if not prof.has_bepinex():
             raise ProfileError("This profile doesn't have BepInEx installed, so it can't launch yet.")
+        wait = bool((body or {}).get("wait"))
         for j in self.jobs.running():
             if j.kind == "launch":
                 if j.detail.get("phase") == "pending":
                     raise ProfileError("A launch is already starting.")
-                j.cancel = True  # an older launch that's only watching the log: let it go
+                j.cancel = True  # an older launch that's only watching the log (or waiting for the server): let it go
 
         def run(job: Job):
             def status(msg: str) -> None:
                 job.message = msg
+            if wait:
+                target = self._server_target(prof)
+                label = (getattr(target, "name", "") or "the server") if target else ""
+                job.detail = {"phase": "server", "server": label}
+                while target is not None and not job.cancel:
+                    job.message = f"Waiting for {label} to come online…"
+                    if self._probe(target).online:
+                        break
+                    slept = 0.0
+                    while slept < self.server_poll_seconds and not job.cancel:
+                        time.sleep(min(0.2, self.server_poll_seconds))
+                        slept += 0.2
+                if job.cancel:
+                    job.message = "Stopped waiting for the server."
+                    return {"cancelled": True}
             job.message = "Starting Valheim…"
             job.detail = {"phase": "pending", "expected": int(prof.data.get("last_mod_count") or 0)}
             started = time.time()
@@ -841,6 +883,13 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if len(p) == 2 and p[0] == "settings":
             return app.settings_write(p[1], body)
+        if len(p) == 3 and p[0] == "jobs" and p[2] == "cancel":
+            job = app.jobs.get(p[1])
+            if job is None:
+                raise ProfileError("No such job.")
+            if job.kind == "launch":  # only the launch wait/watch understands cancel
+                job.cancel = True
+            return {"ok": True}
         if p == ["publish", "unlock"]:
             return app.publish_unlock(body)
         if p == ["publish", "run"]:
@@ -854,7 +903,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "delete":
                 return app.delete(name)
             if action == "launch":
-                return app.launch(name)
+                return app.launch(name, body)
+            if action == "launch-check":
+                return app.launch_check(name)
             if action == "open":
                 return app.open(name)
             if action == "resolve":

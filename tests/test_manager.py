@@ -323,6 +323,70 @@ def test_launch_follows_the_game_log(served2):
     assert app.store.get("P").data["last_mod_count"] == 2
 
 
+def _server_fixture(app, prof_name="P"):
+    prof = app.store.create(prof_name)
+    put(prof.path / "BepInEx/core/BepInEx.Preloader.dll")
+    (prof.path / "BepInEx").mkdir(exist_ok=True)
+    state = {"online": False, "probes": 0}
+    from lynxlauncher.serverstatus import Status, Target
+
+    app.server_target_fn = lambda path: Target("127.0.0.1", 2457, "pridelands")
+    def probe(target):
+        state["probes"] += 1
+        return Status(state["online"])
+    app.server_probe_fn = probe
+    app.server_poll_seconds = 0.05
+    return state
+
+
+def test_launch_check_reports_server_state(served2):
+    base, app, site, log_lines = served2
+    state = _server_fixture(app)
+    r = json.loads(call(base, "POST", "/api/profiles/P/launch-check", {})[1])
+    assert r == {"known": True, "online": False, "name": "pridelands"}
+    state["online"] = True
+    assert json.loads(call(base, "POST", "/api/profiles/P/launch-check", {})[1])["online"] is True
+    app.server_target_fn = lambda path: None
+    assert json.loads(call(base, "POST", "/api/profiles/P/launch-check", {})[1]) == {"known": False}
+
+
+def test_launch_waits_for_the_server_then_starts(served2):
+    base, app, site, log_lines = served2
+    state = _server_fixture(app)
+    launched = []
+    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
+    log_lines.append("[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n")
+    jid = json.loads(call(base, "POST", "/api/profiles/P/launch", {"wait": True})[1])["job"]
+    time.sleep(0.3)
+    job = json.loads(call(base, "GET", f"/api/jobs/{jid}")[1])
+    assert job["state"] == "running" and job["detail"]["phase"] == "server" and not launched
+    state["online"] = True
+    job = wait_job(base, jid)
+    assert job["state"] == "done" and launched, job
+
+
+def test_launch_wait_can_be_cancelled(served2):
+    base, app, site, log_lines = served2
+    _server_fixture(app)
+    launched = []
+    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
+    jid = json.loads(call(base, "POST", "/api/profiles/P/launch", {"wait": True})[1])["job"]
+    time.sleep(0.2)
+    assert call(base, "POST", f"/api/jobs/{jid}/cancel", {})[0] == 200
+    job = wait_job(base, jid)
+    assert job["state"] == "done" and job["result"] == {"cancelled": True} and not launched
+
+
+def test_launch_without_wait_ignores_an_offline_server(served2):
+    base, app, site, log_lines = served2
+    state = _server_fixture(app)
+    launched = []
+    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
+    jid = json.loads(call(base, "POST", "/api/profiles/P/launch", {})[1])["job"]
+    wait_job(base, jid)
+    assert launched and state["probes"] == 0
+
+
 def test_browse_open_url_and_assets(tmp_path, monkeypatch):
     from tests.test_modindex import fake_site, pkg
     from lynxlauncher.modindex import ModIndex

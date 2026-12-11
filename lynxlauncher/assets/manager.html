@@ -718,8 +718,30 @@ $("btn-delete").onclick = () => confirmBox("Delete " + current + "?", "It's move
 $("btn-open").onclick = () => api("POST", P(current) + "/open", {}).catch(e => toast(e.message, "error"));
 $("btn-game").onclick = () => api("POST", "open-game", {}).catch(e => toast(e.message, "error"));
 $("btn-launch").onclick = async () => {
-  try { const r = await api("POST", P(current) + "/launch", {}); launchOverlay(r.job, current); }
-  catch (e) { toast(e.message, "error"); }
+  const name = current;
+  try {
+    // like the launcher: if the game server looks offline, offer to wait for it
+    let wait = false;
+    let chk = null;
+    try { chk = await api("POST", P(name) + "/launch-check", {}); } catch (e) { /* can't tell: just launch */ }
+    if (chk && chk.known && !chk.online) {
+      const srv = chk.name ? chk.name.charAt(0).toUpperCase() + chk.name.slice(1) : "The server";
+      const pick = await new Promise(resolve => {
+        const d = $("dlg-choice"); $("ch-title").textContent = "Server is offline";
+        $("ch-text").textContent = srv + " looks offline or is still starting up. Wait until it's up, then start Valheim automatically?";
+        const row = $("ch-row"); row.replaceChildren();
+        let picked = "cancel";
+        const add = (label, cls, v) => { const b = el("button", cls, label); b.onclick = () => { picked = v; d.close(); }; row.appendChild(b); };
+        add("Cancel", null, "cancel"); add("Start now", null, "now"); add("Wait for the server", "primary", "wait");
+        d.addEventListener("close", () => resolve(picked), { once: true });
+        d.showModal();
+      });
+      if (pick === "cancel") return;
+      wait = pick === "wait";
+    }
+    const r = await api("POST", P(name) + "/launch", { wait });
+    launchOverlay(r.job, name);
+  } catch (e) { toast(e.message, "error"); }
 };
 
 // -- launch overlay: the same progress the launcher's splash shows ---------------------------
@@ -748,7 +770,13 @@ function launchOverlay(id, name) {
     for (const w of ((job.result || {}).warnings || [])) {
       if (!d.dataset.warned) { d.dataset.warned = "1"; const n = toast("Note", null, 0); n.appendChild(el("pre", null, w)); n.onclick = () => n.remove(); }
     }
-    if (x.phase === "pending" || !x.phase) {
+    if (x.phase === "server") {
+      $("ln-status").textContent = job.message || "Waiting for the server…";
+      $("ln-detail").textContent = "Valheim starts as soon as it's up.";
+      $("ln-hide").textContent = "Cancel";
+      $("ln-hide").onclick = async () => { try { await api("POST", "jobs/" + id + "/cancel", {}); } catch (e) { /* closing anyway */ } d.close(); };
+    } else if (x.phase === "pending" || !x.phase) {
+      $("ln-hide").textContent = "Hide"; $("ln-hide").onclick = () => d.close();
       $("ln-status").textContent = job.message || "Starting Valheim…"; $("ln-detail").textContent = "";
     } else if (x.phase === "waiting") {
       $("ln-status").textContent = "Waiting for Valheim to start…";
@@ -762,6 +790,7 @@ function launchOverlay(id, name) {
       $("ln-detail").textContent = stalled ? "Still on " + x.last_mod + "… this one is slow. Open folder → BepInEx/LogOutput.log shows what it's doing." : (x.last_mod || "");
     }
     $("ln-errors").textContent = x.errors ? x.errors + " error(s) in the game log so far" : "";
+    if (job.state === "done" && (job.result || {}).cancelled) { d.close(); return; }
     if (job.state === "done") {
       bar.className = "bar"; bar.firstChild.style.width = "100%";
       $("ln-status").textContent = job.message; $("ln-detail").textContent = "";
