@@ -9,3 +9,4 @@
 - 2026-12-10: v0.3.7 tagged (IslandsOfValheim fix); first release run on the v7/v8/v3 actions succeeded: linux, exe and latest.json published.
 - 2026-12-10: Michael confirmed IslandsOfValheim and OceanAdventures both install correctly on 0.3.7.
 - 2026-12-10: Wrap-up: Gale-layout rule (flattening, check Gale's real profile first) added to CLAUDE.md.
+- 2026-12-11: Toasts get a close X (all toasts via toast(); the job-progress toast is replaced by the done toast, so it has none). Unreleased until the next tag.

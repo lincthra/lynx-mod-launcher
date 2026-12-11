@@ -78,6 +78,9 @@ dialog .err { color: var(--red); min-height: 1.4em; margin-top: 8px; font-size: 
 .toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; width: min(380px, 92vw); z-index: 10; }
 .toast { background: var(--raise); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; box-shadow: 0 4px 16px #0006; }
 .toast.error { border-color: var(--red); }
+.toast { position: relative; padding-right: 32px; }
+.toast .x { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.toast .x:hover { color: inherit; }
 .toast .bar { height: 4px; background: var(--bg); border-radius: 2px; margin-top: 8px; overflow: hidden; }
 .toast .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s; }
 .toast .bar.spin i { width: 30%; animation: spin 1.1s infinite ease-in-out; }
@@ -449,6 +452,8 @@ function fmtSize(n) {
 // -- toasts and jobs ------------------------------------------------------------
 function toast(text, kind, ms) {
   const t = el("div", "toast" + (kind === "error" ? " error" : ""), text);
+  const x = el("button", "x", "\u00d7"); x.title = "Close"; x.setAttribute("aria-label", "Close"); x.onclick = e => { e.stopPropagation(); t.remove(); };
+  t.appendChild(x);
   $("toasts").appendChild(t);
   if (ms !== 0) setTimeout(() => t.remove(), ms || (kind === "error" ? 9000 : 4000));
   return t;
