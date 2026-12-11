@@ -52,7 +52,7 @@ jobs:
           python scripts/set_build_info.py "${{ github.ref_name }}" "${{ github.repository }}"
       - name: PyInstaller
         run: >
-          pyinstaller --onefile --windowed --name LynxModLauncher
+          pyinstaller --onefile --windowed --name LynxModLauncher --exclude-module tkinter
           --icon lynxlauncher/assets/lynx.ico
           --add-data "lynxlauncher/assets:lynxlauncher/assets"
           --collect-data certifi launcher_main.py

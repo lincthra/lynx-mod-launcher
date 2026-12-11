@@ -3,6 +3,24 @@
 Keeps friends' Valheim mods identical to a Gale profile on your PC. Friends get one file:
 open it, wait for "Updated N files" / "Up to date", click **Launch**.
 
+## One app, two views
+
+There is a single program. It opens in the **Simple** view (the launcher: update the mods,
+see the server status, press Launch) for everyone. The gear icon opens Settings, where
+**Opens in** picks which view it starts in, and **Advanced** is the mod manager (profiles,
+mods, configs, publishing, phone access). The sidebar's **‹ Simple view** button and the
+Simple view's **Advanced view ›** link switch for the current session.
+
+- It shows in its own window (a Chromium-family browser in app mode, or pywebview if
+  installed; otherwise a browser tab, in which case the app quits a few minutes after the
+  tab is closed). There is no separate manager program: `lynx-manager` and `--lynx-manager`
+  just start this app.
+- It updates itself when it starts (see below) and restarts into the new version; the open
+  window reconnects by itself.
+- One instance at a time: starting it again opens another window onto the running one.
+- `--view simple|advanced` chooses the view for one run, `--no-window` runs only the server
+  (phone access), `--data-dir` moves all of its files.
+
 ```
  Gale profile (any name)  ──lynx-publish──►  GitHub Releases (public repo)   ──►  LynxModLauncher (friends)
   real DLLs + configs                         manifest  +  every file by hash        own mod folder → doorstop → Valheim
@@ -89,7 +107,7 @@ and ignored.
 - **Opting out:** `"auto_update": "no"` in `settings.json`, or `--no-self-update`.
 - **Running from source:** self-update is skipped.
 
-Two launcher windows never update at once: the second waits for the first (profile lock).
+Two copies never update at once: the second waits for the first (profile lock).
 
 ### Command line (testing, Wine)
 
@@ -150,12 +168,12 @@ Then publish and update the server as usual.
 
 ### Server status and Server tools
 
-The launcher shows a status line under its buttons: green "online, N/10 players" or red
+The Simple view shows a status line under its buttons: green "online, N/10 players" or red
 "offline or starting up", checked every 20 seconds (every 5 for ten minutes after a restart).
 Friends' launchers ask the address in `[launcher] status_query`, which travels in the manifest;
 yours asks the LAN address from `[server.restart]`.
 
-On the PC with your publish.toml there's also a **Server tools** button: check/publish the
+On the PC with your publish.toml, **Advanced → Publish & server** has the same tools: check/publish the
 modpack, check mod updates, check/update the server's mods, and restart (when empty, now,
 status, cancel), with the output shown in the window. It runs lynx-publish underneath, so
 everything also lands in the usual publish logs. To ask for a PIN before it opens:
@@ -192,8 +210,7 @@ something looks wrong it prints a WARNING and still publishes. To fix it: close 
 
 ## Mod manager (work in progress)
 
-`lynx-manager`, or the **Manager** button next to Server tools, opens the mod manager that
-will replace Gale. Phase 1 covers:
+The Advanced view is the mod manager that will replace Gale. Phase 1 covers:
 
 - **Profiles**: list, create, clone, rename and delete them. Deleted profiles go to
   `profiles-trash/` next to `profiles/` in the launcher's data folder.
@@ -225,7 +242,7 @@ will replace Gale. Phase 1 covers:
   its description and default and can be reset. Only the changed lines are rewritten. Any
   file can also be edited as plain text. The previous version is kept in
   `mod-backups/<profile>/configs/`.
-- **Publish & server**: the same actions as the launcher's Server tools window (check,
+- **Publish & server**: the old Server tools window's actions (check,
   publish, server update and restarts), with the output shown live, and the same PIN if
   you set one. Each profile keeps its own publish settings (where the pack is stored, the
   game server, the status line, the Pelican panel), edited in the form on that page and
@@ -270,12 +287,12 @@ The page opens in a window:
 2. otherwise a Chromium-family browser in app mode (Chromium, Chrome, Brave, Edge)
 3. otherwise your default browser
 
-On Linux the manager adds a "Lynx Mod Manager" menu entry with the lynx icon. That entry
+On Linux the app adds a "Lynx Mod Launcher" menu entry with the lynx icon (and removes the old "Lynx Mod Manager" one). That entry
 also gives the window its taskbar icon. If your default browser is Chromium-based (Vivaldi,
 Brave, …), the window opens in that browser. Mod pages always open in your default browser.
 
-Only one manager runs at a time; starting it again opens another window onto it.
-`lynx-manager --no-window` just prints the address.
+Only one copy runs at a time; starting it again opens another window onto it.
+`lynx-launcher --no-window` (or `lynx-manager --no-window`) just prints the address.
 
 ## Building
 
@@ -286,6 +303,7 @@ The workflow tests on Windows and Linux and builds one-file binaries with PyInst
 - Tag `v0.1.0` to create a release with `LynxModLauncher.exe` and `LynxModLauncher-linux`
   attached. The Linux build runs fine on CachyOS.
 
-Running the launcher from source on CachyOS needs Tk: `sudo pacman -S tk`.
+The app has no GUI toolkit dependency: its window is the web page, so building or running from
+source needs only Python (and a Chromium-family browser to see it in an app window).
 
 Tests run without Valheim (local HTTP server and a fake `gh`): `pip install pytest && pytest`

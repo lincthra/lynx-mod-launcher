@@ -7,22 +7,25 @@ modpack itself is published to the separate repo lincthra/valheim-modpack
 never hardcode playthrough names; it must be reusable across playthroughs.
 
 ## What it does
-- Friends' client (tkinter): fetches manifest.json (path, size, SHA-256) over
-  HTTPS, syncs a launcher-owned profile, points BepInEx doorstop at it, and
-  launches Valheim. Install once, click Launch, always in sync. Supports
-  Windows, native Linux and Proton.
+- ONE app (since the single-app work): a local Python server plus a web page shown in
+  its own window (no tkinter). It opens in the Simple view (the friends' launcher):
+  fetches manifest.json (path, size, SHA-256) over HTTPS, syncs a launcher-owned
+  profile, points BepInEx doorstop at it, and launches Valheim. Install once,
+  click Launch, always in sync. Supports Windows, native Linux and Proton. A gear
+  icon opens Settings ("Opens in" Simple/Advanced); Advanced is the manager below.
 - Publisher CLI: hashes the source profile, uploads files as GitHub release
   assets (objects-* releases), then the manifest.
 - Server tools (Michael's PC): server status line, publish, server update, and
   restart-when-empty / restart-now through a restricted Pelican "lynx-restart"
   subuser API key.
-- Mod update notices, like Gale's, shown in the launcher.
-- Lynx Mod Manager (v0.3.x): web UI, Python backend, a Gale replacement for
-  Michael's admin side. Browse, install, uninstall, edit configs, manage
-  profiles, publish. Reached from his phone over Tailscale.
+- Mod update notices live in the Advanced view's Updates tab (the old Gale-based
+  notice in the launcher window is gone).
+- Advanced view (the Lynx Mod Manager, v0.3.x): web UI, Python backend, a Gale
+  replacement for Michael's admin side. Browse, install, uninstall, edit configs,
+  manage profiles, publish. Reached from his phone over Tailscale.
 
 ## Layout and commands
-- Package: lynxlauncher/ (gui.py, modupdates.py, publisher.py, ...). Tests in
+- Package: lynxlauncher/ (launcher_api.py, manager_server.py, modupdates.py, publisher.py, ...). Tests in
   tests/ (pytest); tests/fake_gh.py stands in for the gh CLI, including GitHub's
   rejection of zero-byte assets.
 - Run tests: python3 -m pytest -q
@@ -37,16 +40,22 @@ never hardcode playthrough names; it must be reusable across playthroughs.
   launcher-owned BepInEx profile, including BepInEx/LogOutput.log) and
   ~/.local/share/lynx-mod-launcher/logs/launcher.log.
 - Repo on this machine: ~/projects/Valheim/LynxModLauncher.
-- Web manager: entry point `lynx-manager` (lynxlauncher/manager_app.py: starts
-  the server, then a pywebview / Chromium app-mode / default-browser window;
-  --no-window just serves). Server and JSON API: lynxlauncher/manager_server.py.
-  UI is one page: lynxlauncher/assets/manager.html (plus login.html).
+- The app: entry point launcher_app.main (scripts `lynx-launcher` and `lynx-manager`
+  are the same thing; `--lynx-manager` on the frozen exe too). manager_app.run_app
+  starts the server, then a pywebview / Chromium app-mode / default-browser window
+  (--no-window just serves). Server and JSON API: manager_server.py (manager) and
+  launcher_api.py (/api/launcher/*: sync, launch, settings, self-update,
+  diagnostics). UI is one page: assets/manager.html with a Simple and an Advanced
+  view (plus login.html). The page is read once per process. The app quits a few
+  minutes after its page is gone; a self-update restarts it in place (exec) with the
+  same port and token so the open window reconnects.
 - Version: not hardcoded. setuptools-scm derives it from the latest git tag
   (`git describe --tags`; v0.3.5 when this was written), and CI stamps the tag
   into lynxlauncher/__init__.py for built executables. Bump by tagging.
-- Two installs on Michael's PC: the frozen launcher (~/Desktop/LynxModLauncher-linux)
-  self-updates from tagged releases only; the pipx install (lynx-manager,
-  lynx-publish, used by his desktop shortcuts) never does. After manager or
+- Two installs on Michael's PC: the frozen app (~/Desktop/LynxModLauncher-linux)
+  self-updates from tagged releases only; the pipx install (lynx-launcher,
+  lynx-manager, lynx-publish, used by his desktop shortcuts) never does. Both are
+  the same app; a newer version replaces an older running one. After manager or
   publisher changes, rerun `pipx install --force .`. Master pushes build but
   don't release; the release job runs only on v* tags.
 
@@ -59,8 +68,10 @@ never hardcode playthrough names; it must be reusable across playthroughs.
   installs are real-world actions: ask before running them.
 - Never write API keys, tokens or the Pelican subuser key into the repo, logs,
   commits or CLAUDE.md. Use environment variables or local config outside git.
-- Python stays the backend. Keep Windows and Linux support. No Thunderstore-style
-  mod-manager features in the friends' client.
+- Python stays the backend. Keep Windows and Linux support. The mod-manager
+  features (Advanced view) ship in the same app for everyone; it opens in Simple
+  unless the player changes it in Settings (decided 2026-12-11, replacing the old
+  "no mod-manager features in the friends' client" rule).
 - Don't make design choices that would block making this downloadable by other
   people later (for example a web UI that only works for one person's setup).
 - Keep personal configs out of syncs (the launcher keeps a list of them).
