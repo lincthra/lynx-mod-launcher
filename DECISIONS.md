@@ -6,3 +6,5 @@
 - 2026-12-10: Michael: no release for CI-only changes; next tag goes out with the next larger change (first run of the new release step).
 - 2026-12-10: IslandsOfValheim install crash (FileNotFoundError) = two zip entries flattening to one path, staged file moved twice. Fix: dedupe the written list; map_file unchanged.
 - 2026-12-10: Bug report said Gale keeps Translations/<lang>/; checked PridelandsPoV: Gale flattens to plugins/<ident>/IslandsOfValheim.json, Turkish (later entry) wins. Kept Gale's layout, not subfolder preservation (would change every root-level package and diverge from Gale).
+- 2026-12-10: v0.3.7 tagged (IslandsOfValheim fix); first release run on the v7/v8/v3 actions succeeded: linux, exe and latest.json published.
+- 2026-12-10: Michael confirmed IslandsOfValheim and OceanAdventures both install correctly on 0.3.7.
