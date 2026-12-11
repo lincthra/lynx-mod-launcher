@@ -186,6 +186,17 @@ def load_config(path: Path, profile: str | None = None) -> PublishConfig:
         source = Path(os.path.expandvars(data["source"])).expanduser()
     else:
         raise PublishError(f"{path}: set 'profile' (a Gale profile name) or 'source' (a folder)")
+    return config_from_data(data, source, str(profile or source.name))
+
+
+# The keys a manager profile stores for itself (the same names publish.toml uses).
+PROFILE_SETTING_KEYS = ("dest", "name", "keep", "exclude", "allow_secrets", "rsync_args", "server", "launcher")
+
+
+def config_from_data(data: dict, source: Path, default_name: str) -> PublishConfig:
+    """Build a PublishConfig from publish.toml-shaped settings. `source` is where the files are."""
+    if not isinstance(data.get("dest"), str) or not data["dest"].strip():
+        raise PublishError("'dest' is required (where friends download the pack from)")
     srv = data.get("server", {})
     if not isinstance(srv, dict):
         raise PublishError("[server] must be a table")
@@ -202,7 +213,7 @@ def load_config(path: Path, profile: str | None = None) -> PublishConfig:
     return PublishConfig(
         source=source,
         dest=os.path.expandvars(data["dest"]),
-        name=str(data.get("name") or profile or source.name),
+        name=str(data.get("name") or default_name),
         keep=_str_list(data, "keep"),
         exclude=_str_list(data, "exclude"),
         allow_secrets=_str_list(data, "allow_secrets"),
@@ -210,6 +221,67 @@ def load_config(path: Path, profile: str | None = None) -> PublishConfig:
         server=server,
         launcher_server=_launcher_server(data.get("launcher", {})),
     )
+
+
+def clean_settings(data: dict) -> dict:
+    """Keep only the keys a profile stores, drop empty values, and check the result parses."""
+    out = {}
+    for key in PROFILE_SETTING_KEYS:
+        v = data.get(key)
+        if isinstance(v, dict):
+            v = _prune(v)
+        if v in (None, "", [], {}):
+            continue
+        out[key] = v
+    config_from_data(out, Path("."), "x")  # raises PublishError if it isn't usable
+    return out
+
+
+def _prune(d: dict) -> dict:
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            v = _prune(v)
+        if v in (None, "", [], {}):
+            continue
+        out[k] = v
+    return out
+
+
+def settings_from_toml(path: Path) -> dict:
+    """The part of a publish.toml a profile can take over (used by the one-time import)."""
+    try:
+        data = tomllib.loads(Path(path).read_text("utf-8"))
+    except FileNotFoundError:
+        raise PublishError(f"settings file not found: {path}") from None
+    except tomllib.TOMLDecodeError as e:
+        raise PublishError(f"{path}: {e}") from e
+    return clean_settings(data)
+
+
+def config_from_profile(prof) -> PublishConfig:
+    """Publish settings stored in a manager profile; the files come from the profile folder."""
+    if prof.publish is None:
+        raise PublishError(f"{prof.name} has no publish settings yet.")
+    cfg = config_from_data(prof.publish, prof.path, prof.name)
+    if cfg.server.restart is not None:
+        cfg.server.restart.secret_id = prof.id
+    return cfg
+
+
+def config_from_manager_profile(name: str, store=None) -> PublishConfig:
+    from .profiles import ProfileError, ProfileStore
+
+    store = store or ProfileStore()
+    try:
+        prof = store.get(name)
+    except ProfileError as e:
+        raise PublishError(str(e)) from None
+    cfg = config_from_profile(prof)
+    clash = store.publish_conflict(prof, prof.publish)
+    if clash:
+        raise PublishError(clash)
+    return cfg
 
 
 def _launcher_server(d) -> dict:
@@ -734,6 +806,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="lynx-publish", description="Publish a Gale profile for Lynx Mod Launcher.")
     ap.add_argument("-c", "--config", type=Path, help="settings file (default: ./publish.toml or ~/.config/lynx-mod-launcher/publish.toml)")
     ap.add_argument("-p", "--profile", help="Gale profile name to publish (overrides the settings file)")
+    ap.add_argument("--manager-profile", metavar="NAME",
+                    help="publish a Lynx Mod Manager profile, using the settings stored in that profile")
     ap.add_argument("-n", "--dry-run", action="store_true", help="show what would be published/copied; change nothing")
     ap.add_argument("-l", "--list", action="store_true", help="list every published file")
     grp = ap.add_mutually_exclusive_group()
@@ -810,7 +884,7 @@ def main(argv: list[str] | None = None) -> int:
                 return
         try:
             log(f"Server now: {restarter.preflight(rc)}")
-            pid = restarter.start_background(config_path, args.profile)
+            pid = restarter.start_background(config_path, args.profile, args.manager_profile)
         except restarter.RestartError as e:
             log(f"Couldn't set up the restart: {e}")
             return
@@ -821,7 +895,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         config_path = (args.config or default_config_path()).resolve()
-        cfg = load_config(config_path, args.profile)
+        cfg = config_from_manager_profile(args.manager_profile) if args.manager_profile \
+            else load_config(config_path, args.profile)
         if args.restart_now:
             if cfg.server.restart is None:
                 raise PublishError("--restart-now needs a [server.restart] section in your settings")

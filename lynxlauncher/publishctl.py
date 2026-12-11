@@ -36,6 +36,45 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
+def profile_state(prof, profiles_root: Path) -> dict:
+    """The Publish page's state for one manager profile.
+
+    mode "profile": it has its own publish settings (what Publish uses);
+    mode "legacy":  no settings yet, but publish.toml still points at it, so the old way keeps working;
+    mode "none":    it publishes nowhere yet.
+    """
+    from . import secrets
+    from .publisher import PublishError, config_from_profile
+    from .restarter import current_job, pin_required
+    from .serverstatus import probe, target_from_config
+
+    toml = state(profiles_root)
+    out = {"name": prof.name, "per_profile": False, "mode": "none", "config": toml.get("config", ""),
+           "import_available": bool(toml.get("configured")), "settings": prof.publish or {},
+           "has_pelican_key": secrets.has(prof.id, "pelican_key"),
+           "pin_required": pin_required(), "configured": False, "status": None}
+    if prof.publish is None:
+        if toml.get("configured") and toml.get("managed_profile") == prof.name:
+            toml.update({"mode": "legacy", "per_profile": False, "import_available": True, "settings": {},
+                         "has_pelican_key": out["has_pelican_key"]})
+            return toml
+        return out
+    try:
+        cfg = config_from_profile(prof)
+    except PublishError as e:
+        out.update({"mode": "profile", "per_profile": True, "error": str(e)})
+        return out
+    out.update({"mode": "profile", "per_profile": True, "configured": True, "name": cfg.name, "source": str(cfg.source),
+                "gale_source": None, "dest": cfg.dest, "managed_profile": prof.name, "server": bool(cfg.server.dest),
+                "restart": cfg.server.restart is not None, "restart_waiting": bool(current_job()),
+                "import_available": False})
+    target = target_from_config(cfg, prof.path)
+    if target:
+        st = probe(target, timeout=2.0)
+        out["status"] = {"online": st.online, "players": st.players, "max": st.max_players, "text": st.text(cfg.name)}
+    return out
+
+
 def state(profiles_root: Path) -> dict:
     path = config_path()
     if not path.is_file():
@@ -107,13 +146,15 @@ def set_source(profile_dir: Path) -> str:
     return str(path)
 
 
-def run(action: str, job, cmd_prefix: list[str] | None = None) -> dict:
+def run(action: str, job, cmd_prefix: list[str] | None = None, manager_profile: str | None = None) -> dict:
     """Run one lynx-publish action, appending its output to job.log. Blocks until it ends."""
     from .restarter import child_env, publisher_cmd
 
     label, args = ACTIONS[action]
     cmd = (cmd_prefix or publisher_cmd()) + args
-    job.log.append(f"$ lynx-publish {' '.join(args)}")
+    if manager_profile:
+        cmd += ["--manager-profile", manager_profile]
+    job.log.append(f"$ lynx-publish {' '.join(cmd[len(cmd_prefix or publisher_cmd()):])}")
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors="replace", env=child_env(), cwd=str(Path.home()))
     changed = False

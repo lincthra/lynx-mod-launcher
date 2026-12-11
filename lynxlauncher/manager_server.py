@@ -288,6 +288,15 @@ class ManagerApp:
             return self.server_target_fn(prof.path)
         from . import publishctl, serverstatus
 
+        if prof.publish is not None:
+            from .publisher import PublishError, config_from_profile
+
+            try:
+                t = serverstatus.target_from_config(config_from_profile(prof), prof.path)
+                if t:
+                    return t
+            except PublishError:
+                pass
         return serverstatus.find_target(prof.path, publishctl.config_path())
 
     def _probe(self, target):
@@ -487,10 +496,10 @@ class ManagerApp:
         return read(prof.path, rel)
 
     # publish / server
-    def publish_state(self) -> dict:
+    def publish_state(self, name: str | None = None) -> dict:
         from . import publishctl
 
-        st = publishctl.state(self.store.root)
+        st = publishctl.state(self.store.root) if name is None else publishctl.profile_state(self.store.get(name), self.store.root)
         st["unlocked"] = self.unlocked or not st.get("pin_required")
         st["running"] = next((j.id for j in self.jobs.running() if j.kind == "publish"), None)
         return st
@@ -509,10 +518,61 @@ class ManagerApp:
         self.unlocked = True
         return {"unlocked": True}
 
-    def publish_run(self, body: dict) -> dict:
+    def publish_save(self, name: str, body: dict) -> dict:
+        """Store this profile's own publish settings (the form on the Publish page)."""
+        from .publisher import PublishError, clean_settings
+
+        self._need_unlock()
+        prof = self.store.get(name)
+        raw = body.get("settings")
+        if not isinstance(raw, dict):
+            raise ProfileError("No settings sent.")
+        try:
+            settings = clean_settings(raw)
+        except PublishError as e:
+            raise ProfileError(str(e)) from None
+        clash = self.store.publish_conflict(prof, settings)
+        if clash:
+            raise ProfileError(clash)
+        with self.lock:
+            fresh = type(prof).load(prof.path)
+            fresh.data["publish"] = settings
+            fresh.save()
+        return self.publish_state(name)
+
+    def publish_import(self, name: str) -> dict:
+        """One-time copy of publish.toml's settings into this profile (publish.toml itself is left alone)."""
+        from . import publishctl
+        from .publisher import PublishError, settings_from_toml
+
+        self._need_unlock()
+        prof = self.store.get(name)
+        if prof.publish is not None:
+            raise ProfileError(f"{name} already has its own publish settings.")
+        try:
+            settings = settings_from_toml(publishctl.config_path())
+        except PublishError as e:
+            raise ProfileError(str(e)) from None
+        clash = self.store.publish_conflict(prof, settings)
+        if clash:
+            raise ProfileError(clash)
+        with self.lock:
+            fresh = type(prof).load(prof.path)
+            fresh.data["publish"] = settings
+            fresh.save()
+        return self.publish_state(name)
+
+    def publish_run(self, body: dict, name: str | None = None) -> dict:
         from . import publishctl
 
         self._need_unlock()
+        manager_profile = None
+        if name is not None:
+            st = publishctl.profile_state(self.store.get(name), self.store.root)
+            if st["mode"] == "profile":
+                manager_profile = name
+            elif st["mode"] != "legacy":
+                raise ProfileError(f"{name} has no publish settings yet. Fill them in or import them from publish.toml.")
         action = str(body.get("action", ""))
         if action not in publishctl.ACTIONS:
             raise ProfileError("Unknown action.")
@@ -521,7 +581,7 @@ class ManagerApp:
         label = publishctl.ACTIONS[action][0]
 
         def run(job: Job):
-            return publishctl.run(action, job, self.publish_cmd)
+            return publishctl.run(action, job, self.publish_cmd, manager_profile)
         return {"job": self.jobs.start("publish", label, run).id}
 
     def make_published(self, name: str) -> dict:
@@ -842,6 +902,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not text or len(text) > 300:
                     raise ValueError("QR text must be 1-300 characters.")
                 return (svg(text).encode(), "image/svg+xml")
+            if len(p) == 3 and p[0] == "profiles" and p[2] == "publish":
+                return app.publish_state(p[1])
             if len(p) == 3 and p[0] == "profiles" and p[2] == "versions":
                 return app.versions(p[1], query)
             if len(p) == 3 and p[0] == "profiles" and p[2] == "configs":
@@ -922,6 +984,12 @@ class Handler(BaseHTTPRequestHandler):
                 return app.pin(name, body)
             if action == "config":
                 return app.config_write(name, body)
+            if action == "publish-run":
+                return app.publish_run(body, name)
+            if action == "publish-settings":
+                return app.publish_save(name, body)
+            if action == "publish-import":
+                return app.publish_import(name)
             if action == "make-published":
                 return app.make_published(name)
         return None

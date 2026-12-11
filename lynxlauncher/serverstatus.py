@@ -69,6 +69,19 @@ def find_target(profile_dir: Path, publisher_config: Path | None = None) -> Targ
     return t
 
 
+def target_from_config(cfg, profile_dir: Path | None = None) -> Target | None:
+    """Where to ask for a profile's own publish settings: its restart query, else its launcher status query."""
+    rc = cfg.server.restart
+    if rc:
+        t = Target(rc.query_host, rc.query_port)
+    else:
+        t = parse_hostport(cfg.launcher_server.get("query", ""))
+    if t:
+        t.name = str(cfg.launcher_server.get("name", ""))
+        return t
+    return find_target(profile_dir, None) if profile_dir else None
+
+
 def probe(target: Target, timeout: float = 3.0) -> Status:
     from .restarter import RestartError, query_players
 

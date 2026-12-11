@@ -48,11 +48,18 @@ class RestartConfig:
     poll_minutes: float = 5
     empty_checks: int = 2
     give_up_hours: float = 24
+    secret_id: str = ""        # a manager profile's id: its own key (secrets.py) comes before the shared file
 
     def api_key(self) -> str:
         key = os.environ.get("LYNX_PELICAN_KEY", "").strip()
         if key:
             return key
+        if self.secret_id:
+            from . import secrets
+
+            key = secrets.get(self.secret_id, "pelican_key").strip()
+            if key:
+                return key
         path = Path(os.path.expandvars(self.api_key_file or str(default_key_path()))).expanduser()
         try:
             key = path.read_text("utf-8").strip()
@@ -303,7 +310,7 @@ def check_pin(pin: str) -> bool:
     return hmac.compare_digest(hashlib.sha256((salt + pin).encode()).hexdigest(), digest)
 
 
-def start_background(config_file: Path, profile: str | None = None) -> int:
+def start_background(config_file: Path, profile: str | None = None, manager_profile: str | None = None) -> int:
     """Start `lynx-publish --restart-wait` detached from this terminal. Returns its pid."""
     if current_job():
         raise RestartError("a restart is already waiting (lynx-publish --restart-status)")
@@ -311,6 +318,8 @@ def start_background(config_file: Path, profile: str | None = None) -> int:
     cmd = publisher_cmd() + ["--restart-wait", "-c", str(config_file)]
     if profile:
         cmd += ["-p", profile]
+    if manager_profile:
+        cmd += ["--manager-profile", manager_profile]
     logf = open(job_log_path(), "w", encoding="utf-8")
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
                             start_new_session=True, close_fds=True, env=child_env(), cwd=str(Path.home()))

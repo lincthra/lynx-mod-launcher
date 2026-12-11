@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -117,9 +118,23 @@ class Profile:
     def load(cls, path: Path) -> "Profile":
         return cls(Path(path), _read_json(Path(path) / PROFILE_JSON))
 
+    @property
+    def id(self) -> str:
+        """A stable id that survives renames; keys the profile's secrets file."""
+        if not isinstance(self.data.get("id"), str) or not self.data["id"]:
+            self.data["id"] = uuid.uuid4().hex
+        return self.data["id"]
+
+    @property
+    def publish(self) -> dict | None:
+        """This profile's own publish settings (same shape as publish.toml, no secrets)."""
+        pub = self.data.get("publish")
+        return pub if isinstance(pub, dict) and pub else None
+
     def save(self) -> None:
         self.data["schema"] = SCHEMA
         self.data["name"] = self.name
+        self.id  # make sure there is one
         tmp = self.path / (PROFILE_JSON + ".tmp")
         tmp.write_text(json.dumps(self.data, indent=1) + "\n", "utf-8")
         os.replace(tmp, self.path / PROFILE_JSON)
@@ -205,7 +220,7 @@ class Profile:
         files, size = _dir_stats(self.path)
         return {"name": self.name, "mods": len(self.records()) + len(self.untracked()), "files": files, "size": size,
                 "created": self.data.get("created", ""), "imported_from": self.data.get("imported_from", ""),
-                "bepinex": self.has_bepinex()}
+                "bepinex": self.has_bepinex(), "publishes": self.publish is not None}
 
 
 class ProfileStore:
@@ -252,11 +267,31 @@ class ProfileStore:
         prof.save()
         return prof
 
+    def publish_conflict(self, prof: Profile, settings: dict) -> str | None:
+        """Two profiles must not publish (or push a server) to the same place: they would overwrite each other."""
+        def places(d: dict) -> dict[str, str]:
+            out = {}
+            for label, value in (("storage", d.get("dest")), ("game server", (d.get("server") or {}).get("dest"))):
+                if isinstance(value, str) and value.strip():
+                    out[label] = value.strip().rstrip("/\\").lower()
+            return out
+
+        mine = places(settings)
+        for other in self.list():
+            if other.path.name == prof.path.name or other.publish is None:
+                continue
+            for label, value in places(other.publish).items():
+                if mine.get(label) == value:
+                    return f"{other.name} already uses that {label} ({value}). Each profile needs its own."
+        return None
+
     def clone(self, name: str, new_name: str, progress=None) -> Profile:
         src = self.get(name)
         data = json.loads(json.dumps(src.data))
         data["created"] = now_iso()
         data["cloned_from"] = src.name
+        data.pop("id", None)       # a clone is a new profile ...
+        data.pop("publish", None)  # ... and must never publish to the same place as the original
         return self.add_copy(src.path, new_name, data, progress)
 
     def rename(self, name: str, new_name: str) -> Profile:
