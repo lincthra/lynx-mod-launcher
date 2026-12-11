@@ -78,6 +78,10 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 
 ## Future goals (not started, do not build unasked)
 Full picture: Lynx.Mod.Manager.roadmap.png in the repo root ("from one group to anyone").
+NEXT (moved up 2026-12-11, ahead of stage 1 steps 2-4): ONE app. The launcher (friends'
+client, "Simple") and the manager ("Advanced") become two views of a single program, so a
+stale launcher can never open an old manager. Stage 1 steps 1 (per-profile publish
+settings) is built; its steps 2-4 wait until the single app is done. Plan first.
 Four stages, each usable on its own; the order matters:
 1. Foundation: per-profile publishing (own target, server, status line); storage
    backends (GitHub releases, S3-style R2/B2, SFTP to own server, a folder); server
