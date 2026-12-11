@@ -198,6 +198,15 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
 .flagset { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: flex-end; font-size: 12px; }
 .flagset input { accent-color: var(--green); }
 .rawtext { width: 100%; min-height: 60vh; font: 12px/1.4 ui-monospace, "JetBrains Mono", Consolas, monospace; }
+.pubform { padding: 0 20px 14px; }
+.pubform details { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-top: 8px; background: var(--raise); }
+.pubform summary { cursor: pointer; font-weight: 600; }
+.pubform .f { display: grid; gap: 3px; margin-top: 10px; }
+.pubform .f label { font-size: 13px; }
+.pubform .f .hint { color: var(--muted); font-size: 12px; }
+.pubform .f input[type=text], .pubform .f input[type=password], .pubform .f textarea { width: 100%; box-sizing: border-box; }
+.pubform .f textarea { min-height: 3.2em; font: inherit; }
+.pubform .btns { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .pubgroups { padding: 4px 20px 10px; display: grid; gap: 8px; }
 .pubgroups .g { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pubgroups .g .lbl { width: 110px; color: var(--muted); font-size: 13px; }
@@ -334,6 +343,7 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
         <div class="actions" id="pub-switch"></div>
       </div>
       <div class="pubgroups" id="pub-groups"></div>
+      <div class="pubform" id="pub-form"></div>
       <div class="logwrap">
         <pre class="publog" id="pub-log"></pre>
         <div class="logbtns"><button id="log-copy" title="Copy the output">⧉ Copy</button><button id="log-clear" title="Clear the output">Clear</button></div>
@@ -423,7 +433,9 @@ const TOKEN = "__LYNX_TOKEN__";
 const BEPINEX = "denikson-BepInExPack_Valheim";
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-let state = { profiles: [] }, current = null, detail = null, cfgFiles = [], cfgFile = null, pubState = null;
+let state = { profiles: [] }, current = null, detail = null, cfgFiles = [], cfgFile = null, pubState = null, legacyPub = null;
+// a profile publishes if it has its own settings, or (until imported) publish.toml still points at it
+const isPublished = p => !!((state.profiles.find(x => x.name === p.name) || p).publishes || (legacyPub && legacyPub.managed_profile === p.name));
 
 async function api(method, path, body) {
   const opts = { method, headers: { "X-Lynx-Token": TOKEN } };
@@ -489,7 +501,7 @@ async function refresh(select) {
   for (const p of state.profiles) {
     const b = el("button", "pitem" + (p.name === current ? " sel" : ""));
     const n = el("div", "n", p.name);
-    if (pubState && pubState.managed_profile === p.name) { const mk = el("span", "pubmark", "⇪ published"); mk.title = "Friends get this profile"; n.appendChild(mk); }
+    if (isPublished(p)) { const mk = el("span", "pubmark", "⇪ published"); mk.title = "Friends get this profile"; n.appendChild(mk); }
     b.append(n, el("div", "m", p.mods + " mods · " + fmtSize(p.size)));
     b.onclick = () => { current = p.name; localStorageSet("lynx.profile", current); $("side").classList.remove("open"); showPage("profile"); refresh(); };
     b.oncontextmenu = async (e) => {
@@ -527,7 +539,7 @@ async function showProfile() {
   detail = await api("GET", P(current));
   if (prev !== detail.name) { openIdent = null; cfgFile = null; }
   try { cfgFiles = (await api("GET", P(current) + "/configs")).files; } catch (e) { cfgFiles = []; }
-  $("pubbadge").hidden = !(pubState && pubState.managed_profile === current);
+  $("pubbadge").hidden = !isPublished({ name: current });
   $("pname").textContent = detail.name;
   const bits = [detail.mods.length + " mods", detail.files + " files", fmtSize(detail.size)];
   if (detail.imported_from) bits.push("from " + detail.imported_from.replace(/^gale:/, "Gale: "));
@@ -1305,27 +1317,114 @@ $("log-copy").onclick = async () => {
   }
   toast("Copied the output.");
 };
+const PUB_FIELDS = [
+  ["Friends' pack", [
+    ["name", "Name shown to friends", "text"],
+    ["dest", "Where the pack is stored", "text", "github:OWNER/REPO, a folder, or user@host:/path (rsync over SSH)"],
+    ["keep", "Left as the player's own after install", "lines", "One pattern per line, e.g. BepInEx/config/my-ui.cfg"],
+    ["exclude", "Never published", "lines", "One pattern per line. Per-character files and passwords go here."],
+    ["allow_secrets", "Allowed even though the name looks secret", "lines"],
+    ["rsync_args", "Extra rsync arguments", "lines", "One per line"]]],
+  ["Status line in friends' launchers", [
+    ["launcher.status_query", "Server address (Steam query port = game port + 1)", "text", "host:port, as friends reach it"],
+    ["launcher.server_name", "Server name", "text"]]],
+  ["Game server mods", [
+    ["server.enabled", "Update the game server when publishing", "bool"],
+    ["server.dest", "Where the server's files are", "text", "user@host:/path or a local folder"],
+    ["server.paths", "Folders to sync", "lines", "Default: BepInEx/plugins"],
+    ["server.exclude", "Client-only mods to keep off the server", "lines"],
+    ["server.existing_only", "Only update mods the server already has", "bool", true],
+    ["server.delete", "Also delete files the profile no longer has", "bool"],
+    ["server.rsync_args", "Extra rsync arguments", "lines", "e.g. --rsync-path=sudo rsync"]]],
+  ["Restart (Pelican panel)", [
+    ["server.restart.panel", "Panel address", "text", "https://pelican.example.com"],
+    ["server.restart.server_id", "Server id", "text", "The short id in the panel URL: /server/<id>"],
+    ["server.restart.query", "Player query address", "text", "host:port, default: the server's host on port 2457"],
+    ["secret:pelican_key", "Panel API key", "secret", "Stored only on this computer, never in the profile."]]],
+];
+const pubGet = (o, path) => path.split(".").reduce((x, k) => (x && typeof x === "object") ? x[k] : undefined, o);
+function pubSet(o, path, v) {
+  const ks = path.split("."); let x = o;
+  for (const k of ks.slice(0, -1)) x = x[k] = (x[k] && typeof x[k] === "object") ? x[k] : {};
+  x[ks[ks.length - 1]] = v;
+}
+function renderPubForm(st) {
+  const box = $("pub-form"); box.replaceChildren();
+  const inputs = {};
+  for (const [title, fields] of PUB_FIELDS) {
+    const d = el("details"); d.open = title === "Friends' pack" || !!st.settings && Object.keys(st.settings).length === 0;
+    d.appendChild(el("summary", null, title));
+    for (const [path, label, kind, hint] of fields) {
+      const f = el("div", "f"); const id = "pf-" + path.replace(/\W/g, "-");
+      const lb = el("label", null, label); lb.htmlFor = id;
+      let inp;
+      if (kind === "lines") { inp = el("textarea"); inp.value = (pubGet(st.settings, path) || []).join("\n"); }
+      else if (kind === "bool") {
+        inp = el("input"); inp.type = "checkbox"; const v = pubGet(st.settings, path);
+        inp.checked = v === undefined ? hint === true : !!v; f.append(inp, lb); f.style.gridTemplateColumns = "auto 1fr"; f.style.alignItems = "center";
+      }
+      else if (kind === "secret") {
+        inp = el("input"); inp.type = "password"; inp.autocomplete = "new-password";
+        inp.placeholder = st.has_pelican_key ? "A key is saved (type a new one to replace it)" : "Not set";
+      }
+      else { inp = el("input"); inp.type = "text"; inp.value = pubGet(st.settings, path) || ""; }
+      inp.id = id; inputs[path] = [inp, kind];
+      if (kind !== "bool") { f.append(lb, inp); }
+      if (typeof hint === "string") f.appendChild(el("div", "hint", hint));
+      d.appendChild(f);
+    }
+    box.appendChild(d);
+  }
+  const btns = el("div", "btns");
+  const save = el("button", "primary", st.mode === "profile" ? "Save settings" : "Save as this profile's publish settings");
+  save.onclick = async () => {
+    const settings = {};
+    for (const [path, [inp, kind]] of Object.entries(inputs)) {
+      if (kind === "secret") continue;
+      if (kind === "bool") pubSet(settings, path, inp.checked);
+      else if (kind === "lines") pubSet(settings, path, inp.value.split("\n").map(x => x.trim()).filter(Boolean));
+      else pubSet(settings, path, inp.value.trim());
+    }
+    try {
+      await unlocked();
+      const key = inputs["secret:pelican_key"][0].value.trim();
+      await api("POST", P(current) + "/publish-settings", { settings });
+      if (key) await api("POST", P(current) + "/publish-secret", { key: "pelican_key", value: key });
+      toast("Saved."); await loadPublish(); refresh();
+    } catch (e) { toast(e.message, "error"); }
+  };
+  btns.appendChild(save);
+  if (st.has_pelican_key) {
+    const rm = el("button", null, "Forget the panel key");
+    rm.onclick = async () => { try { await unlocked(); await api("POST", P(current) + "/publish-secret", { key: "pelican_key", value: "" }); toast("Key removed."); loadPublish(); } catch (e) { toast(e.message, "error"); } };
+    btns.appendChild(rm);
+  }
+  box.appendChild(btns);
+}
 async function loadPublish() {
   $("pub-status").textContent = "Checking the server…";
-  try { pubState = await api("GET", "publish"); } catch (e) { $("pub-status").textContent = e.message; return; }
+  const groups = $("pub-groups"); groups.replaceChildren(); $("pub-switch").replaceChildren(); $("pub-form").replaceChildren();
+  if (!current) { $("pub-status").textContent = "Pick a profile first."; $("pub-source").textContent = ""; return; }
+  try { pubState = await api("GET", P(current) + "/publish"); } catch (e) { $("pub-status").textContent = e.message; return; }
   const st = pubState;
-  $("pubbadge").hidden = !(st.managed_profile && st.managed_profile === current);
-  const groups = $("pub-groups"); groups.replaceChildren(); $("pub-switch").replaceChildren();
-  if (!st.configured) {
-    $("pub-status").textContent = st.error || "Publishing isn't set up on this computer.";
-    $("pub-source").textContent = "Settings file: " + st.config + " (copy publish.example.toml there).";
-    return;
-  }
-  $("pub-status").textContent = (st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "");
-  $("pub-source").textContent = "Friends get " + st.name + " from " +
-    (st.managed_profile ? "the manager profile " + st.managed_profile : st.gale_source ? "the Gale profile " + st.gale_source + " (not a manager profile yet)" : st.source) + " → " + st.dest;
-  if (current && st.managed_profile !== current) {
-    const b = el("button", null, "Publish " + current + " instead…");
-    b.onclick = () => confirmBox("Publish " + current + " instead?",
-      "publish.toml will point at this profile (the old file is kept as publish.toml.bak). Nothing is sent until you press Publish.", "Switch",
-      async () => { await unlocked(); await api("POST", P(current) + "/make-published", {}); toast("publish.toml now points at " + current + "."); await loadPublish(); refresh(); });
+  $("pubbadge").hidden = !(st.mode === "profile" || st.mode === "legacy");
+  if (st.import_available && st.mode !== "profile") {
+    const b = el("button", st.mode === "legacy" ? "primary" : null, "Import settings from publish.toml");
+    b.title = "Copies them into this profile once. publish.toml itself isn't changed.";
+    b.onclick = async () => { try { await unlocked(); await api("POST", P(current) + "/publish-import", {}); toast("Imported. This profile now keeps its own settings."); await loadPublish(); refresh(); } catch (e) { toast(e.message, "error"); } };
     $("pub-switch").appendChild(b);
   }
+  if (st.mode === "none") {
+    $("pub-status").textContent = current + " doesn't publish anywhere yet.";
+    $("pub-source").textContent = st.import_available ? "Import the settings from publish.toml, or fill in the form below." : "Fill in the form below to set where it publishes.";
+    renderPubForm(st);
+    return;
+  }
+  if (st.error) { $("pub-status").textContent = st.error; renderPubForm(st); return; }
+  $("pub-status").textContent = (st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "");
+  $("pub-source").textContent = st.mode === "legacy"
+    ? "Friends get " + st.name + " from " + current + " → " + st.dest + " (still using publish.toml: import it to keep the settings with this profile)"
+    : "Friends get " + st.name + " from " + current + " → " + st.dest;
   for (const [label, acts] of PUB_GROUPS) {
     if (label !== "Modpack" && !st.server) continue;
     if (label === "Restart" && !st.restart) continue;
@@ -1338,12 +1437,13 @@ async function loadPublish() {
     }
     groups.appendChild(g);
   }
+  if (st.mode === "profile") renderPubForm(st);
   if (st.running && !pubRunning) followPub(st.running, "");
 }
 async function askRestart() {
   // the server's mods changed: say who's on, then No / When empty / Now
   let st = null;
-  try { st = await api("GET", "publish"); pubState = st; } catch (e) { /* keep going without a count */ }
+  try { st = await api("GET", P(current) + "/publish"); pubState = st; } catch (e) { /* keep going without a count */ }
   const s = st && st.status;
   const who = !s ? "Couldn't check who's on." : !s.online ? "The server looks offline." :
     s.players ? s.players + (s.max ? " of " + s.max : "") + " player" + (s.players === 1 ? " is" : "s are") + " on right now." : "Nobody's on right now.";
@@ -1369,7 +1469,7 @@ async function pubRun(action, text, confirmText) {
     confirmText = (s && s.online && s.players ? s.players + " player(s) are on and will be disconnected. " : "") + "Restart the server now?";
   }
   const go = async () => {
-    try { await unlocked(); const r = await api("POST", "publish/run", { action }); followPub(r.job, text, action); }
+    try { await unlocked(); const r = await api("POST", P(current) + "/publish-run", { action }); followPub(r.job, text, action); }
     catch (e) { toast(e.message, "error"); }
   };
   if (confirmText) confirmBox(text, confirmText, text, go); else go();
@@ -1495,7 +1595,7 @@ if (!LOCAL) {
 }
 
 // load the publish state quietly so the "published to friends" badge shows
-api("GET", "publish").then(st => { pubState = st; $("pubbadge").hidden = !(st.managed_profile && st.managed_profile === current); if (st.managed_profile) refresh(); }).catch(() => {});
+api("GET", "publish").then(st => { legacyPub = st; $("pubbadge").hidden = !isPublished({ name: current }); if (st.managed_profile) refresh(); }).catch(() => {});
 
 refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 0));
 </script>

@@ -540,6 +540,20 @@ class ManagerApp:
             fresh.save()
         return self.publish_state(name)
 
+    def publish_secret(self, name: str, body: dict) -> dict:
+        """Store a key for this profile outside profile.json (see secrets.py). An empty value removes it."""
+        from . import secrets
+
+        self._need_unlock()
+        prof = self.store.get(name)
+        key, value = str(body.get("key", "")), str(body.get("value", "")).strip()
+        if key not in ("pelican_key",):
+            raise ProfileError("Unknown key.")
+        with self.lock:
+            prof.save()  # makes sure the profile has an id
+            secrets.put(prof.id, key, value)
+        return self.publish_state(name)
+
     def publish_import(self, name: str) -> dict:
         """One-time copy of publish.toml's settings into this profile (publish.toml itself is left alone)."""
         from . import publishctl
@@ -988,6 +1002,8 @@ class Handler(BaseHTTPRequestHandler):
                 return app.publish_run(body, name)
             if action == "publish-settings":
                 return app.publish_save(name, body)
+            if action == "publish-secret":
+                return app.publish_secret(name, body)
             if action == "publish-import":
                 return app.publish_import(name)
             if action == "make-published":

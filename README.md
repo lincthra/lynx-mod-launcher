@@ -227,9 +227,15 @@ will replace Gale. Phase 1 covers:
   `mod-backups/<profile>/configs/`.
 - **Publish & server**: the same actions as the launcher's Server tools window (check,
   publish, server update and restarts), with the output shown live, and the same PIN if
-  you set one. "Publish <profile> instead" points `publish.toml` at the profile you're
-  looking at. The old file is kept as `publish.toml.bak`, and nothing is sent until you
-  press Publish.
+  you set one. Each profile keeps its own publish settings (where the pack is stored, the
+  game server, the status line, the Pelican panel), edited in the form on that page and
+  stored in the profile's `profile.json`. Two profiles can't share a destination. The panel
+  key is stored apart, in `~/.config/lynx-mod-launcher/secrets/`, never in the profile.
+  "Import settings from publish.toml" copies the old file's settings into a profile once;
+  `publish.toml` itself is left alone and still drives the command line and Server tools.
+  Until a profile is imported, the profile `publish.toml` points at keeps working as before.
+  Nothing is sent until you press Publish. From a terminal:
+  `lynx-publish --manager-profile NAME`.
 
 - **Phone access** (Settings): reach the manager from your phone over Tailscale. It's off
   until you set a password and switch it on. It then listens only on this computer's

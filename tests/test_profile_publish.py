@@ -186,3 +186,16 @@ def test_legacy_profile_keeps_working_until_imported(served, tmp_path):
     assert st["mode"] == "legacy" and st["import_available"]
     job = wait_job(base, json.loads(call(base, "POST", "/api/profiles/P/publish-run", {"action": "check"})[1])["job"])
     assert job["state"] == "done" and "--manager-profile" not in "\n".join(job["log"])
+
+
+def test_panel_key_goes_to_the_secrets_file_not_the_profile(served, tmp_path):
+    base, app = served
+    prof = app.store.create("P")
+    code, raw = call(base, "POST", "/api/profiles/P/publish-secret", {"key": "pelican_key", "value": "ptlc_SECRET"})
+    st = json.loads(raw)
+    assert code == 200 and st["has_pelican_key"] is True and "ptlc_SECRET" not in raw.decode()
+    assert "ptlc_SECRET" not in (prof.path / "profile.json").read_text()
+    assert secrets.get(app.store.get("P").id, "pelican_key") == "ptlc_SECRET"
+    assert call(base, "POST", "/api/profiles/P/publish-secret", {"key": "../x", "value": "v"})[0] == 400
+    call(base, "POST", "/api/profiles/P/publish-secret", {"key": "pelican_key", "value": ""})
+    assert not secrets.has(app.store.get("P").id, "pelican_key")
