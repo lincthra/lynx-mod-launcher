@@ -27,7 +27,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 from urllib.parse import urlsplit
 
-from .modinstall import CONFIG, SEPARATED, ModInstallError, map_file
+from .modinstall import CONFIG, SEPARATED, ModInstallError, map_file, unique_paths
 from .modupdates import API, BACKENDS, PAGE, is_newer, parse_version
 from .paths import user_data_dir
 from .profiles import ModRecord, Profile
@@ -259,6 +259,7 @@ def stage(pkg: Package, zip_path: Path, dest: Path) -> list[str]:
             with z.open(info) as src, open(out, "wb") as f:
                 shutil.copyfileobj(src, f)
             written.append(rel)
+    written = unique_paths(written)
     if pkg.ident == BEPINEX_PACK:
         if "BepInEx/core/BepInEx.Preloader.dll" not in written:
             raise ModInstallError("That BepInExPack has no BepInEx/core/BepInEx.Preloader.dll in it.")

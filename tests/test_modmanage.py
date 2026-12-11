@@ -209,3 +209,18 @@ def test_local_zip_install_and_rebuild(tmp_path, site, profile):
     assert (profile.path / "BepInEx/plugins/Lincthra-LynxShredder/LynxShredder.dll").read_text() == "LynxShredder 1.0.1"
     [r] = profile.records()
     assert r.backend is None and r.version == "1.0.1"
+
+
+def test_same_name_files_in_flattened_folders_install(site, profile):
+    # aetuss-IslandsOfValheim 2.3.3: no plugins/ folder, two translation files with one name.
+    # Gale flattens both to the mod's plugins folder and the later one wins; installing used to
+    # crash moving the same staged file twice.
+    files = {"IslandsOfValheim.dll": "dll",
+             "Translations/English/IslandsOfValheim.json": "english",
+             "Translations/Turkish/IslandsOfValheim.json": "turkish"}
+    site.add("aetuss-IslandsOfValheim", "2.3.3", files=files)
+    pkg = lookup(site.get_bytes, "aetuss-IslandsOfValheim")
+    assert install(profile, [pkg], site.download) == ["IslandsOfValheim 2.3.3 installed"]
+    folder = profile.path / "BepInEx/plugins/aetuss-IslandsOfValheim"
+    assert (folder / "IslandsOfValheim.json").read_text() == "turkish"
+    assert (folder / "IslandsOfValheim.dll").read_text() == "dll"

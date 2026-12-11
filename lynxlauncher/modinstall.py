@@ -298,6 +298,13 @@ def map_file(path: str, ident: str) -> str | None:
     return "/".join([target, *tail])
 
 
+def unique_paths(written: list[str]) -> list[str]:
+    """Drop repeats, keeping the first position. Two zip entries can map to one path (the
+    plugins folder is flattened, e.g. Translations/English/X.json and Translations/Turkish/X.json):
+    the later one has already overwritten the file, as in Gale, and it must be moved only once."""
+    return list(dict.fromkeys(written))
+
+
 def stage_package(zip_path: Path, ident: str, stage: Path) -> list[str]:
     """Extract a package into stage/ in profile layout. Returns the relative paths written."""
     written = []
@@ -315,6 +322,7 @@ def stage_package(zip_path: Path, ident: str, stage: Path) -> list[str]:
             with z.open(info) as src, open(dest, "wb") as out:
                 shutil.copyfileobj(src, out)
             written.append(rel)
+    written = unique_paths(written)
     if not any(r.startswith(tuple(SEPARATED.values())) for r in written):
         raise ModInstallError(f"{ident}: the package has no mod files in it")
     return written
