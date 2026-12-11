@@ -66,6 +66,11 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 - Keep personal configs out of syncs (the launcher keeps a list of them).
 - Empty files are not uploaded (GitHub rejects zero-byte assets). The manifest
   still lists them and the client creates them locally.
+- Package file layout copies Gale's exactly (modinstall.map_file): files outside a known
+  BepInEx folder are flattened into plugins/<ident>/, the later same-named file wins.
+  Before changing the layout, check what Gale really did in
+  ~/.local/share/com.kesomannen.gale/valheim/profiles/<profile>/ (Gale rewrites
+  manifest.json, so that file always differs).
 - Gale mixes mods from Hexium and Thunderstore; his own mods are on both, with
   Hexium favored and updated more often.
 - Windows behavior has had little real-world testing: label any Windows fix

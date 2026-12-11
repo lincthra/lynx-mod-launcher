@@ -8,3 +8,4 @@
 - 2026-12-10: Bug report said Gale keeps Translations/<lang>/; checked PridelandsPoV: Gale flattens to plugins/<ident>/IslandsOfValheim.json, Turkish (later entry) wins. Kept Gale's layout, not subfolder preservation (would change every root-level package and diverge from Gale).
 - 2026-12-10: v0.3.7 tagged (IslandsOfValheim fix); first release run on the v7/v8/v3 actions succeeded: linux, exe and latest.json published.
 - 2026-12-10: Michael confirmed IslandsOfValheim and OceanAdventures both install correctly on 0.3.7.
+- 2026-12-10: Wrap-up: Gale-layout rule (flattening, check Gale's real profile first) added to CLAUDE.md.
