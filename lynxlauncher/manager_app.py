@@ -219,6 +219,20 @@ def window_size(view: str | None) -> tuple[int, int]:
     return ADVANCED_SIZE if view == "advanced" else SIMPLE_SIZE
 
 
+def forget_window_placement(profile: Path) -> None:
+    """Chromium remembers where and how big an app window was and then ignores --window-size.
+
+    The slim launcher and the big manager need their own sizes every time, so drop the memory.
+    """
+    prefs = profile / "Default" / "Preferences"
+    try:
+        data = json.loads(prefs.read_text("utf-8"))
+        if data.get("browser", {}).pop("app_window_placement", None) is not None:
+            prefs.write_text(json.dumps(data), "utf-8")
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def open_window(url: str, wait: bool, size: tuple[int, int] = ADVANCED_SIZE) -> bool:
     """Show the manager. With wait=True, block until that window closes (where we can tell).
 
@@ -238,6 +252,7 @@ def open_window(url: str, wait: bool, size: tuple[int, int] = ADVANCED_SIZE) -> 
     chrome = find_chromium()
     if chrome:
         profile = Path(tempfile.gettempdir()) / "lynx-manager-window"
+        forget_window_placement(profile)
         cmd = [chrome, f"--app={url}", f"--user-data-dir={profile}", f"--window-size={size[0]},{size[1]}", "--no-first-run",
                "--no-default-browser-check", f"--class={APP_ID}"]
         log.info("opening a window with %s", chrome)

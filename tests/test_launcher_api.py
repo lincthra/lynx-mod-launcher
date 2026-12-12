@@ -340,3 +340,14 @@ def test_update_channel_setting_and_state(env):
     assert post(base, "/api/launcher/settings", {"update_channel": "test"})[1]["update_channel"] == "test"
     assert core.settings.update_channel == "test"
     assert post(base, "/api/launcher/settings", {"update_channel": "nightly"})[0] == 400
+
+
+def test_window_placement_memory_is_dropped_so_the_requested_size_wins(tmp_path):
+    from lynxlauncher import manager_app
+
+    prefs = tmp_path / "Default" / "Preferences"
+    prefs.parent.mkdir()
+    prefs.write_text(json.dumps({"browser": {"app_window_placement": {"x": 1}, "other": 2}, "keep": True}))
+    manager_app.forget_window_placement(tmp_path)
+    assert json.loads(prefs.read_text()) == {"browser": {"other": 2}, "keep": True}
+    manager_app.forget_window_placement(tmp_path / "missing")  # no profile yet: nothing to do
