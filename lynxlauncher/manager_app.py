@@ -369,6 +369,8 @@ def _wait_idle(app) -> None:
 
 
 def run_app(core, args) -> int:
+    import threading
+
     """Start the server and show the window. `args` comes from launcher_app.main()."""
     from . import selfupdate
     from .manager_server import BUILD, ManagerApp
@@ -405,6 +407,29 @@ def run_app(core, args) -> int:
         if app.remote_srv:
             app.remote_srv.shutdown()
             app.remote_srv.server_close()
+
+    def cleanup() -> None:
+        while any(j.kind != "launch" for j in app.jobs.running()):  # don't cut a copy off halfway
+            time.sleep(0.5)
+        stop_serving()
+        clear_state()
+        # The window closed but phone access should carry on: hand over to the background service.
+        from . import remote
+
+        if not args.no_window and app.settings.remote_enabled and remote.service_enabled() and not remote.service_active():
+            remote.start_service()
+
+    def quit_now() -> None:
+        """Close the app for good (Valheim is up): the page closes its own window, we stop serving and exit."""
+        if args.no_window:
+            return  # the background service keeps running
+
+        def go() -> None:
+            time.sleep(0.5)
+            cleanup()
+            os._exit(0)
+        threading.Thread(target=go, name="quit", daemon=True).start()
+    app.quit_fn = quit_now
 
     def shutdown_for_newer() -> None:
         time.sleep(0.3)  # let the "ok" reach the new app first
@@ -463,15 +488,7 @@ def run_app(core, args) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        while any(j.kind != "launch" for j in app.jobs.running()):  # don't cut a copy off halfway
-            time.sleep(0.5)
-        stop_serving()
-        clear_state()
-        # The window closed but phone access should carry on: hand over to the background service.
-        from . import remote
-
-        if not args.no_window and app.settings.remote_enabled and remote.service_enabled() and not remote.service_active():
-            remote.start_service()
+        cleanup()
     return 0
 
 

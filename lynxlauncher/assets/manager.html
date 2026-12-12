@@ -867,14 +867,14 @@ async function launchFlow(checkPath, launchPath, name) {
       wait = pick === "wait";
     }
     const r = await api("POST", launchPath, { wait });
-    launchOverlay(r.job, name);
+    launchOverlay(r.job, name, launchPath === "launcher/launch" && LOCAL && !!(lstate && lstate.close_on_launch));
   } catch (e) { toast(e.message, "error"); }
 }
 $("btn-launch").onclick = () => { const n = current; return launchFlow(P(n) + "/launch-check", P(n) + "/launch", n); };
 
 // -- launch overlay: the same progress the launcher's splash shows ---------------------------
 let launchTimer = null;
-function launchOverlay(id, name) {
+function launchOverlay(id, name, closeAfter) {
   const d = $("dlg-launch"); $("ln-title").textContent = "Launching " + name;
   $("ln-status").textContent = "Starting Valheim…"; $("ln-detail").textContent = ""; $("ln-errors").textContent = "";
   const bar = $("ln-bar"); bar.className = "bar spin"; bar.firstChild.style.width = "";
@@ -923,6 +923,12 @@ function launchOverlay(id, name) {
       bar.className = "bar"; bar.firstChild.style.width = "100%";
       $("ln-status").textContent = job.message; $("ln-detail").textContent = "";
       $("ln-hide").textContent = "Close"; delete d.dataset.warned;
+      if (closeAfter && !job.result.gave_up && !x.errors) {  // the launcher's job is done: close it (Settings can turn this off)
+        $("ln-detail").textContent = "Closing the launcher…";
+        setTimeout(async () => { try { await api("POST", "launcher/exit", {}); } catch (e) { /* still try the window */ } window.close();
+          setTimeout(() => { document.body.replaceChildren(el("p", null, "Valheim is starting. You can close this window.")); document.body.style.padding = "24px"; }, 800); }, 2500);
+        return;
+      }
       setTimeout(() => { if (d.open && !job.result.gave_up) d.close(); }, 5000);
       refresh();
       return;
@@ -1924,6 +1930,11 @@ async function launcherCards(card, reload) {
   const mode = el("select"); for (const [v, t] of [["auto", "Automatic (recommended)"], ["steam", "Through Steam"], ["direct", "Directly (Windows only)"]]) { const o = el("option", null, t); o.value = v; mode.appendChild(o); }
   mode.value = ls.launch_mode; mode.onchange = () => save({ launch_mode: mode.value }).then(() => toast("Saved."));
   l3.append(mode); game.append(l3);
+
+  const lcl = el("div", "line"); const swc = el("button", "switch" + (ls.close_on_launch ? " on" : ""));
+  swc.onclick = async () => { await save({ close_on_launch: !ls.close_on_launch }); reload(); };
+  lcl.append(swc, el("span", null, ls.close_on_launch ? "Close the launcher when Valheim opens" : "Keep the launcher open after Valheim opens"));
+  game.append(lcl);
 
   const up = card("Updates", "The app keeps itself up to date: it checks when it starts and installs a newer version by itself.", "Updates");
   const l4 = el("div", "line"); const sw2 = el("button", "switch" + (ls.auto_update ? " on" : ""));

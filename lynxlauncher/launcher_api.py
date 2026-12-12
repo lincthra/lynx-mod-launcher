@@ -108,6 +108,7 @@ class LauncherService:
             "can_launch": prof.has_bepinex() if prof else core.can_launch(),
             "launch_mode": core.settings.launch_mode if core.settings.launch_mode in LAUNCH_MODES else "auto",
             "auto_update": core.settings.auto_update.lower() != "no",
+            "close_on_launch": core.settings.close_on_launch.lower() != "no",
             "can_self_update": bool(core.update_url) and selfupdate.is_frozen(),
             "update": dict(self.update),
             "server": self.server_status(),
@@ -244,6 +245,8 @@ class LauncherService:
             if body["update_channel"] not in ("stable", "test"):
                 raise ProfileError("Update channel must be stable or test.")
             s.update_channel = str(body["update_channel"])
+        if "close_on_launch" in body:
+            s.close_on_launch = "yes" if body["close_on_launch"] else "no"
         if "auto_update" in body:
             s.auto_update = "yes" if body["auto_update"] else "no"
         s.save()
@@ -316,6 +319,11 @@ class LauncherService:
                 pass
             return {"path": str(path), "name": path.name, "folder": str(path.parent)}
         return {"job": self.app.jobs.start("diagnostics", "Saving diagnostics", run).id}
+
+    def exit_app(self) -> dict:
+        """The page asks the app to quit (the launcher closes itself once Valheim is up)."""
+        self.app.quit_fn()
+        return {"ok": True}
 
     def open_logs(self) -> dict:
         self.app.open_folder_fn(self.log_dir)

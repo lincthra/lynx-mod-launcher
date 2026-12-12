@@ -26,6 +26,7 @@ log = logging.getLogger("lynxlauncher")
 class Settings:
     game_dir: str = ""
     launch_mode: str = "auto"  # auto | steam | direct (direct = run valheim.exe without Steam -applaunch; Windows only)
+    close_on_launch: str = "yes"  # "no" = keep the launcher open after Valheim has started
     auto_update: str = "yes"   # "no" = never replace the launcher exe with a newer release
     last_mod_count: str = ""   # mods BepInEx loaded last time; sizes the splash progress bar
     start_view: str = "simple"  # simple | advanced: which view the app opens in

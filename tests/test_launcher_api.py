@@ -392,3 +392,13 @@ def test_wayland_taskbar_icon_matches_the_id_the_browser_gives_the_window(tmp_pa
     monkeypatch.delenv("WAYLAND_DISPLAY")
     monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     assert manager_app.window_class() == manager_app.APP_ID  # X11 honours --class
+
+
+def test_close_on_launch_setting_and_exit_endpoint(env):
+    base, app, core = env
+    assert get(base, "/api/launcher/state")[1]["close_on_launch"] is True  # on by default
+    assert post(base, "/api/launcher/settings", {"close_on_launch": False})[1]["close_on_launch"] is False
+    assert core.settings.close_on_launch == "no"
+    quits = []
+    app.quit_fn = lambda: quits.append(1)
+    assert post(base, "/api/launcher/exit")[1] == {"ok": True} and quits == [1]
