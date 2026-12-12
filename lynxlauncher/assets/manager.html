@@ -1675,9 +1675,9 @@ refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 
 let view = null, lstate = null, simpleStarted = false, syncing = false, serverTimer = null;
 let fitToken = 0;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
-  if (!LOCAL || v === "settings" || sizedFor === v) return;
+  if (!LOCAL || (v === "settings" && !OWN_WINDOW) || sizedFor === v) return;
   sizedFor = v;
-  const [w, h] = v === "advanced" ? [1180, 780] : [520, 300], mine = ++fitToken;
+  const [w, h] = v === "advanced" ? [1180, 780] : v === "settings" ? [680, 780] : [520, 300], mine = ++fitToken;
   // Some browsers (Vivaldi) resize an app window again just after it opens, so check a few times.
   for (const wait of [0, 700, 1800, 4000]) setTimeout(() => {
     if (mine !== fitToken || (Math.abs(window.outerWidth - w) < 8 && Math.abs(window.outerHeight - h) < 8)) return;
@@ -1697,12 +1697,23 @@ function showView(v) {
   if (v === "advanced") refresh().catch(() => {});
 }
 let viewBeforeSettings = "simple";
-function openSettings() {
+const OWN_WINDOW = new URLSearchParams(location.search).has("win");  // this window is only the settings
+const chan = typeof BroadcastChannel === "function" ? new BroadcastChannel("lynx-settings") : null;
+if (chan) chan.onmessage = () => {  // settings changed in the other window: the launcher view follows
+  if (OWN_WINDOW) return;
+  simpleStarted = false;
+  if (view === "simple") simpleInit();
+};
+async function openSettings() {
+  if (LOCAL && !OWN_WINDOW && view === "simple") {  // a bigger window of its own; inline only if we can't open one
+    try { if ((await api("POST", "launcher/open-settings")).opened) return; } catch (e) { /* fall through */ }
+  }
   viewBeforeSettings = view === "settings" ? viewBeforeSettings : view;
   if (view === "advanced") { showPage("settings"); return; }
   showView("settings"); loadSettings($("simple-set-body"));
 }
-$("settings-back").onclick = () => showView(viewBeforeSettings);
+$("settings-back").onclick = () => { if (OWN_WINDOW) window.close(); else showView(viewBeforeSettings); };
+if (OWN_WINDOW) $("settings-back").textContent = "Close";
 $("btn-simple").onclick = () => { $("side").classList.remove("open"); showView("simple"); };
 $("sv-adv").onclick = () => showView("advanced");
 $("sv-gear").onclick = openSettings;
@@ -1819,7 +1830,7 @@ $("sv-diag").onclick = async () => {
 async function launcherCards(card, reload) {
   let ls;
   try { ls = await api("GET", "launcher/state"); } catch (e) { return; }
-  const save = async (body) => { try { await api("POST", "launcher/settings", body); lstate = await api("GET", "launcher/state"); } catch (e) { toast(e.message, "error"); } };
+  const save = async (body) => { try { await api("POST", "launcher/settings", body); lstate = await api("GET", "launcher/state"); if (chan) chan.postMessage("changed"); } catch (e) { toast(e.message, "error"); } };
 
   const app = card("This app", "Lynx Mod Launcher v" + ls.version + ". Simple is the launcher: update the mods and press Launch. Advanced is the mod manager (profiles, mods, publishing).");
   const l1 = el("div", "line row2"); l1.append("Opens in");
@@ -1828,7 +1839,8 @@ async function launcherCards(card, reload) {
   l1.append(sel);
   const sw = el("button", null, view === "advanced" || viewBeforeSettings === "advanced" ? "Switch to Simple now" : "Switch to Advanced now");
   sw.onclick = () => showView(sw.textContent.includes("Simple") ? "simple" : "advanced");
-  l1.append(sw); app.append(l1);
+  if (!OWN_WINDOW) l1.append(sw);
+  app.append(l1);
 
   const sv = card("Simple view", "What the Simple view loads and launches. A published pack updates from its server each time you open the app. Your own profiles are launched as they are, with no update.");
   const l0 = el("div", "line row2"); l0.append("Loads");

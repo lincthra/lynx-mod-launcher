@@ -75,7 +75,7 @@ MANIFEST = {  # lets a phone add the manager to its home screen as an app
     "background_color": "#14181c", "theme_color": "#14181c",
     "icons": [{"src": f"/assets/icons/lynx-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)],
 }
-LOCAL_ONLY = {"open", "open-game", "open-url", "settings", "shutdown", "game-dir", "self-update", "diagnostics", "open-logs"}  # things that act on this PC's desktop, or change access
+LOCAL_ONLY = {"open", "open-game", "open-url", "settings", "shutdown", "game-dir", "self-update", "diagnostics", "open-logs", "open-settings"}  # things that act on this PC's desktop, or change access
 CSP = ("default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; manifest-src 'self'")  # no secrets: served without the token
 OPEN_URL_HOSTS = ("thunderstore.io", "hexium.gg")
@@ -218,6 +218,7 @@ class ManagerApp:
         self.remote_error = ""
         self.tailscale_fn = tailscale_fn
         self.on_shutdown: Callable[[], None] | None = None  # set by manager_app
+        self.open_window_fn: Callable[[str], bool] = lambda view: False  # set by manager_app: another window, if possible
         self.publish_cmd: list[str] | None = None  # tests: a fake lynx-publish
         self.token = token or secrets.token_urlsafe(24)
         self.jobs = Jobs()
@@ -1003,7 +1004,8 @@ class Handler(BaseHTTPRequestHandler):
             handlers = {"sync": lambda: lc.sync(), "launch": lambda: lc.launch(body), "launch-check": lambda: lc.launch_check(),
                         "game-dir": lambda: lc.set_game_dir(body), "settings": lambda: lc.save_settings(body),
                         "self-update": lambda: lc.update_action(body), "diagnostics": lambda: lc.diagnostics(),
-                        "open-logs": lambda: lc.open_logs()}
+                        "open-logs": lambda: lc.open_logs(),
+                        "open-settings": lambda: {"opened": bool(app.open_window_fn("settings"))}}
             if p[1] in handlers:
                 return handlers[p[1]]()
             return None
@@ -1111,6 +1113,8 @@ class Handler(BaseHTTPRequestHandler):
             c["lynx_token"]["path"] = "/"
             view = (query.get("view") or [""])[0]
             where = f"/?view={view}" if view in ("simple", "advanced", "settings") else "/"  # --view for one run
+            if where != "/" and "win" in query:
+                where += "&win=1"  # a window that holds only the settings
             self._send(303, b"", "text/plain", {"Location": where, "Set-Cookie": c["lynx_token"].OutputString()})
             return
         if not self._token_ok(query, allow_query=True):

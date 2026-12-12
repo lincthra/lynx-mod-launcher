@@ -351,3 +351,27 @@ def test_window_placement_memory_is_dropped_so_the_requested_size_wins(tmp_path)
     manager_app.forget_window_placement(tmp_path)
     assert json.loads(prefs.read_text()) == {"browser": {"other": 2}, "keep": True}
     manager_app.forget_window_placement(tmp_path / "missing")  # no profile yet: nothing to do
+
+
+def test_gear_opens_a_settings_window_or_says_it_could_not(env):
+    base, app, core = env
+    asked = []
+    app.open_window_fn = lambda view: (asked.append(view), True)[1]
+    assert post(base, "/api/launcher/open-settings")[1] == {"opened": True} and asked == ["settings"]
+    app.open_window_fn = lambda view: False  # no Chromium-family browser: the page shows the settings inline instead
+    assert post(base, "/api/launcher/open-settings")[1] == {"opened": False}
+
+
+def test_settings_window_link_keeps_its_flags_through_the_token_redirect(env):
+    import urllib.request
+
+    base, app, core = env
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        opener.open(f"{base}/?t=secret-token&view=settings&win=1")
+    except urllib.error.HTTPError as e:
+        assert e.code == 303 and e.headers["Location"] == "/?view=settings&win=1"

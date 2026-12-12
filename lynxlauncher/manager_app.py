@@ -213,10 +213,40 @@ def find_chromium() -> str | None:
 
 SIMPLE_SIZE = (520, 300)     # the slim launcher window
 ADVANCED_SIZE = (1180, 780)  # the manager
+SETTINGS_SIZE = (680, 780)   # Settings opens in its own window
 
 
 def window_size(view: str | None) -> tuple[int, int]:
     return ADVANCED_SIZE if view == "advanced" else SIMPLE_SIZE
+
+
+def open_extra_window(url: str, size: tuple[int, int]) -> bool:
+    """Another app window beside the open one (Settings). Only where we can: a Chromium-family browser.
+
+    Returns False when there's no such browser (the page then shows the settings inside its own window).
+    """
+    chrome = find_chromium()
+    if not chrome:
+        return False
+    from .doorstop import child_env
+
+    profile = Path(tempfile.gettempdir()) / "lynx-manager-window"  # same profile: the running browser opens it
+    cmd = [chrome, f"--app={url}", f"--user-data-dir={profile}", f"--window-size={size[0]},{size[1]}", "--no-first-run",
+           "--no-default-browser-check", f"--class={APP_ID}"]
+    try:
+        out = open(window_log_path(), "a", encoding="utf-8")  # noqa: SIM115
+    except OSError:
+        out = subprocess.DEVNULL
+    try:
+        subprocess.Popen(cmd, env=child_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                         start_new_session=True)
+    except OSError as e:
+        log.warning("couldn't open the settings window: %s", e)
+        return False
+    finally:
+        if out is not subprocess.DEVNULL:
+            out.close()
+    return True
 
 
 def forget_window_placement(profile: Path) -> None:
@@ -374,6 +404,8 @@ def run_app(core, args) -> int:
         selfupdate.relaunch(exe, argv)
         os._exit(0)
     app.launcher.relaunch_fn = restart_into
+    app.open_window_fn = lambda view: (not args.no_window
+                                       and open_extra_window(f"{server.url}&view={view}&win=1", SETTINGS_SIZE))
 
     def start_remote() -> None:  # phone access, if it's on in Settings (asks Tailscale: can take seconds)
         app.apply_remote()
