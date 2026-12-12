@@ -166,3 +166,22 @@ def test_selftest_runs_the_real_window_when_there_is_a_display():
     except tk.TclError:
         pytest.skip("no display")
     assert splash.selftest() == 0
+
+
+XRANDR = """Screen 0: minimum 16 x 16, current 6300 x 3348, maximum 32767 x 32767
+HDMI-A-1 connected 1920x1080+242+0 (normal left inverted right x axis y axis) 476mm x 268mm
+   1920x1080     60.00*+
+DP-2 connected 1134x2016+0+1080 left (normal left inverted right x axis y axis) 476mm x 268mm
+DP-4 disconnected (normal left inverted right x axis y axis)
+HDMI-A-3 connected primary 4032x2268+1134+1080 (normal left inverted right x axis y axis) 800mm x 450mm
+"""
+
+
+def test_monitors_are_parsed_and_the_one_under_the_mouse_is_picked():
+    mons = splash.parse_monitors(XRANDR)
+    assert len(mons) == 3 and [m[4] for m in mons] == [False, False, True]
+    assert splash.pick_monitor(mons, (500, 500)) == (242, 0, 1920, 1080, False)  # inside the first monitor
+    assert splash.pick_monitor(mons, (300, 100)) == (242, 0, 1920, 1080, False)
+    assert splash.pick_monitor(mons, (9000, 9000)) == (1134, 1080, 4032, 2268, True)  # off every monitor: the primary
+    assert splash.pick_monitor(mons, None)[4] is True
+    assert splash.pick_monitor([], (1, 1)) is None

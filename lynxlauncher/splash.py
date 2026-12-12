@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+import subprocess
 import sys
 import threading
 import time
@@ -81,6 +83,48 @@ def view_for(job) -> View:
         slow = (x.get("elapsed") or 0) > 60
         return View("Waiting for Valheim to start…", "Make sure Steam is running and signed in. It can also just be slow." if slow else "")
     return View(job.message or "Starting Valheim…")
+
+
+_GEOM = re.compile(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)")
+
+
+def parse_monitors(xrandr_text: str) -> list[tuple[int, int, int, int, bool]]:
+    """(x, y, width, height, is_primary) of each connected monitor in `xrandr --query` output."""
+    out = []
+    for line in xrandr_text.splitlines():
+        if " connected" not in line:
+            continue
+        m = _GEOM.search(line)
+        if m:
+            w, h, x, y = (int(g) for g in m.groups())
+            out.append((x, y, w, h, " primary " in line))
+    return out
+
+
+def pick_monitor(mons: list[tuple[int, int, int, int, bool]], pointer: tuple[int, int] | None):
+    """The monitor under the mouse (where Launch was just clicked), else the primary one, else the first."""
+    if pointer:
+        for m in mons:
+            if m[0] <= pointer[0] < m[0] + m[2] and m[1] <= pointer[1] < m[1] + m[3]:
+                return m
+    return next((m for m in mons if m[4]), mons[0] if mons else None)
+
+
+def centered_position(root, w: int, h: int) -> tuple[int, int]:
+    """Top-left for a w x h window centered on one monitor. Tk's own screen size is ALL monitors together
+    on Linux, which put the splash in the middle of the whole desktop (too high, between screens)."""
+    area = None
+    if not sys.platform.startswith("win"):
+        try:
+            from .doorstop import child_env
+
+            text = subprocess.run(["xrandr", "--query"], capture_output=True, text=True, timeout=3, env=child_env()).stdout
+            area = pick_monitor(parse_monitors(text), (root.winfo_pointerx(), root.winfo_pointery()))
+        except (OSError, subprocess.SubprocessError):
+            area = None
+    if area:
+        return area[0] + (area[2] - w) // 2, area[1] + (area[3] - h) // 2
+    return (root.winfo_screenwidth() - w) // 2, (root.winfo_screenheight() - h) // 2
 
 
 _current: "Splash | None" = None
@@ -216,7 +260,8 @@ class Splash:
             w.bind("<B1-Motion>", self._drag)
         root.bind("<Escape>", lambda _e: self._quit())
         w, h = SIZE
-        root.geometry(f"{w}x{h}+{(root.winfo_screenwidth() - w) // 2}+{(root.winfo_screenheight() - h) // 2}")
+        x, y = centered_position(root, w, h)
+        root.geometry(f"{w}x{h}+{x}+{y}")
         root.deiconify()
         root.lift()
         try:
