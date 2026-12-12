@@ -1677,7 +1677,7 @@ let fitToken = 0;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
   if (!LOCAL || v === "settings" || sizedFor === v) return;
   sizedFor = v;
-  const [w, h] = v === "advanced" ? [1180, 780] : [520, 340], mine = ++fitToken;
+  const [w, h] = v === "advanced" ? [1180, 780] : [520, 300], mine = ++fitToken;
   // Some browsers (Vivaldi) resize an app window again just after it opens, so check a few times.
   for (const wait of [0, 700, 1800, 4000]) setTimeout(() => {
     if (mine !== fitToken || (Math.abs(window.outerWidth - w) < 8 && Math.abs(window.outerHeight - h) < 8)) return;
