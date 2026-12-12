@@ -67,6 +67,19 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 - The Simple view's target setting is `simple_target` ("pack:<id>" / "profile:<name>"),
   built for several subscribed packs; only one pack (id "default") exists until stage 3.
 
+## Window and testing notes
+- The app window is a Chromium-family `--app` window; Michael's default browser is Vivaldi, which
+  resizes app windows just after opening, ignores --class on Wayland (app_id is
+  `<browser>-127.0.0.1__-Default`) and remembers sizes. The page sizes the window itself
+  (fitWindow in manager.html head); the menu entry's StartupWMClass matches the Wayland id.
+- To check real window behavior: run a scratch app (`LYNX_HOME`, `--no-window --port`), open it with
+  `vivaldi-stable --app=URL --user-data-dir=<scratch> --remote-debugging-port=N`, and read bounds over CDP
+  (Browser.getWindowForTarget); `kdotool` gives window class/pid; `spectacle -a -b -n -o f.png` screenshots.
+  Never `pkill -f` a pattern that is in your own command line; kill by pid.
+- Tests must pass on Windows CI: write paths into TOML with `.as_posix()`, skip unix-mode asserts on nt.
+- Pushing master publishes a public test build (the `dev` pre-release); ask first, then watch the run
+  (`gh run watch`) and check `gh release list` still shows the last tag as Latest.
+
 ## Rules (Michael's decisions)
 - NEVER automate restarting the Valheim server. No auto stop/start in the
   publisher or shortcuts. He often delays restarts until nobody is playing.
