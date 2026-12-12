@@ -63,6 +63,12 @@ jobs:
           --icon lynxlauncher/assets/lynx.ico
           --add-data "lynxlauncher/assets:lynxlauncher/assets"
           --collect-data certifi launcher_main.py
+      # Runs the built exe on this OS: starts, serves its page, reports the stamped version, and a real
+      # self-update (download, verify, swap, restart with the same port and token) works.
+      # The only Windows check there is; it can't open the window or launch Valheim.
+      - name: Smoke test the built exe
+        shell: bash
+        run: python -I scripts/smoke_exe.py "${{ matrix.file }}" "$(python -m setuptools_scm)"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
