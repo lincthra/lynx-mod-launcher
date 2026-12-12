@@ -375,8 +375,10 @@ def run_app(core, args) -> int:
     from .profiles import ProfileStore
 
     install_desktop_entry()
-    view_q = f"&view={args.view}" if getattr(args, "view", None) else ""
-    size = window_size(getattr(args, "view", None) or core.settings.start_view)  # slim launcher, or the big manager
+    start = getattr(args, "view", None) or core.settings.start_view
+    start = start if start in ("simple", "advanced") else "simple"
+    view_q = f"&view={start}"  # always said, so the page can size its window before it draws
+    size = window_size(start)  # slim launcher, or the big manager
     resume = _resume_info() if getattr(args, "resume", False) else None
     found = None if resume else _running()
     if found and found[2] != BUILD:

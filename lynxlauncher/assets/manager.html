@@ -5,6 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lynx Mod Launcher</title>
 <meta name="theme-color" content="#14181c">
+<script>
+// Size the app window before anything is drawn. Some browsers (Vivaldi) open an app window at a remembered
+// size and resize it again just after, so the size is also re-checked a few times. Phones and tabs ignore resizeTo.
+var fitToken = 0;
+function fitWindow(w, h) {
+  var mine = ++fitToken, t0 = Date.now();
+  function check() {
+    if (mine !== fitToken) return;
+    if (Math.abs(window.outerWidth - w) >= 8 || Math.abs(window.outerHeight - h) >= 8) {
+      try { window.resizeTo(w, h); } catch (e) { /* ignore */ }
+    }
+    var age = Date.now() - t0;
+    if (age < 1500) setTimeout(check, 16);        // fix it within a frame or two of the browser changing it
+    else if (age < 3000) setTimeout(check, 500);  // then only now and then
+  }
+  check();
+}
+(function () {
+  var q = new URLSearchParams(location.search), v = q.get("view");
+  if (q.has("win")) fitWindow(980, 760);
+  else if (v === "advanced") fitWindow(1180, 780);
+  else if (v === "simple") fitWindow(520, 300);
+})();
+</script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/assets/icons/lynx-192.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/assets/icons/lynx-16.png">
@@ -1705,16 +1729,10 @@ refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 
 
 // -- the app: Simple view (the launcher) and Advanced view (the manager) ---------------------------------
 let view = null, lstate = null, simpleStarted = false, syncing = false, serverTimer = null;
-let fitToken = 0;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
   if (!LOCAL || (v === "settings" && !OWN_WINDOW) || sizedFor === v) return;
   sizedFor = v;
-  const [w, h] = v === "advanced" ? [1180, 780] : v === "settings" ? [980, 760] : [520, 300], mine = ++fitToken;
-  // Some browsers (Vivaldi) resize an app window again just after it opens, so check a few times.
-  for (const wait of [0, 700, 1800, 4000]) setTimeout(() => {
-    if (mine !== fitToken || (Math.abs(window.outerWidth - w) < 8 && Math.abs(window.outerHeight - h) < 8)) return;
-    try { window.resizeTo(w, h); } catch (e) { /* ignore */ }
-  }, wait);
+  fitWindow(...(v === "advanced" ? [1180, 780] : v === "settings" ? [980, 760] : [520, 300]));
 }
 let sizedFor = null;
 function showView(v) {
