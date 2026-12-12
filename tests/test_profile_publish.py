@@ -40,7 +40,7 @@ def test_clean_settings_keeps_known_keys_and_drops_empties():
 
 def test_profile_settings_build_the_same_config_as_publish_toml(tmp_path):
     toml = tmp_path / "publish.toml"
-    toml.write_text(TOML.format(dest=tmp_path / "web"))
+    toml.write_text(TOML.format(dest=(tmp_path / "web").as_posix()))
     from_file = load_config(toml)
     stored = publisher.settings_from_toml(toml)
     assert "profile" not in stored and "source" not in stored
@@ -82,7 +82,8 @@ def test_secrets_are_private_and_never_land_in_profile_json(tmp_path):
     p = store.create("A")
     secrets.put(p.id, "pelican_key", "ptlc_SECRET")
     path = secrets.secrets_dir() / f"{p.id}.json"
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if os.name != "nt":  # Windows has no unix file modes
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     assert secrets.get(p.id, "pelican_key") == "ptlc_SECRET" and secrets.get("nope", "pelican_key") == ""
     assert "ptlc_SECRET" not in (p.path / "profile.json").read_text()
     secrets.put(p.id, "pelican_key", "")
@@ -141,7 +142,7 @@ def test_manager_import_save_state_and_run(served, tmp_path):
     app.store.create("Q")
     conf = tmp_path / "xdg/lynx-mod-launcher/publish.toml"
     conf.parent.mkdir(parents=True)
-    conf.write_text(TOML.format(dest=tmp_path / "web"))
+    conf.write_text(TOML.format(dest=(tmp_path / "web").as_posix()))
     app.publish_cmd = [sys.executable, "-c", "import sys; print(' '.join(sys.argv[1:]))"]
 
     # no settings, and publish.toml doesn't point at it: nothing to run, but import is offered

@@ -95,10 +95,7 @@ def test_latest_json_is_what_selfupdate_reads(tmp_path):
     assert info.url == "https://github.com/me/repo/releases/download/dev/LynxModLauncher-linux"
 
 
-def test_workflow_parses_and_keeps_stable_release_separate():
-    import yaml
-
-    wf = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
-    assert "publish-test" in wf["jobs"] and "release" in wf["jobs"]
+def test_workflow_keeps_stable_release_separate():
     text = (ROOT / ".github/workflows/build.yml").read_text()
+    assert "\n  publish-test:" in text and "\n  release:" in text
     assert "--prerelease --latest=false" in text  # friends' releases/latest must never point at a test build

@@ -354,8 +354,13 @@ def test_launch_waits_for_the_server_then_starts(served2):
     base, app, site, log_lines = served2
     state = _server_fixture(app)
     launched = []
-    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
-    log_lines.append("[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n")
+    ready = "[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n"
+
+    def fake_launch(path, status):
+        launched.append(path)
+        (path / "BepInEx" / "LogOutput.log").write_text(ready)  # what a started game writes
+        return []
+    app.launch_fn = fake_launch
     jid = json.loads(call(base, "POST", "/api/profiles/P/launch", {"wait": True})[1])["job"]
     time.sleep(0.3)
     job = json.loads(call(base, "GET", f"/api/jobs/{jid}")[1])
