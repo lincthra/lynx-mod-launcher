@@ -1673,11 +1673,16 @@ refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 
 
 // -- the app: Simple view (the launcher) and Advanced view (the manager) ---------------------------------
 let view = null, lstate = null, simpleStarted = false, syncing = false, serverTimer = null;
+let fitToken = 0;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
   if (!LOCAL || v === "settings" || sizedFor === v) return;
-  const first = sizedFor === null; sizedFor = v;
-  if (first) return;  // the window was opened at the right size already
-  try { if (v === "advanced") window.resizeTo(1180, 780); else window.resizeTo(520, 340); } catch (e) { /* ignore */ }
+  sizedFor = v;
+  const [w, h] = v === "advanced" ? [1180, 780] : [520, 340], mine = ++fitToken;
+  // Some browsers (Vivaldi) resize an app window again just after it opens, so check a few times.
+  for (const wait of [0, 700, 1800, 4000]) setTimeout(() => {
+    if (mine !== fitToken || (Math.abs(window.outerWidth - w) < 8 && Math.abs(window.outerHeight - h) < 8)) return;
+    try { window.resizeTo(w, h); } catch (e) { /* ignore */ }
+  }, wait);
 }
 let sizedFor = null;
 function showView(v) {
