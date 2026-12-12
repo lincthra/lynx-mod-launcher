@@ -54,6 +54,7 @@ jobs:
         shell: bash
         run: |
           VERSION=$(python -m setuptools_scm)
+          echo "BUILD_VERSION=$VERSION" >> "$GITHUB_ENV"  # the smoke test needs it; asking scm later says "dirty"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then CHANNEL=stable; else CHANNEL=test; fi
           python scripts/set_manifest_url.py "${{ vars.MANIFEST_URL }}"
           python scripts/set_build_info.py "$VERSION" "${{ github.repository }}" "$CHANNEL"
@@ -68,7 +69,7 @@ jobs:
       # The only Windows check there is; it can't open the window or launch Valheim.
       - name: Smoke test the built exe
         shell: bash
-        run: python -I scripts/smoke_exe.py "${{ matrix.file }}" "$(python -m setuptools_scm)"
+        run: python -I scripts/smoke_exe.py "${{ matrix.file }}" "$BUILD_VERSION"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
