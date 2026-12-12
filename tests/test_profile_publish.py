@@ -181,7 +181,7 @@ def test_legacy_profile_keeps_working_until_imported(served, tmp_path):
     prof = app.store.create("P")
     conf = tmp_path / "xdg/lynx-mod-launcher/publish.toml"
     conf.parent.mkdir(parents=True)
-    conf.write_text(f'source = "{prof.path}"\ndest = "/tmp/nowhere"\n')
+    conf.write_text(f'source = "{prof.path.as_posix()}"\ndest = "/tmp/nowhere"\n')
     app.publish_cmd = [sys.executable, "-c", "import sys; print(' '.join(sys.argv[1:]))"]
     st = json.loads(call(base, "GET", "/api/profiles/P/publish")[1])
     assert st["mode"] == "legacy" and st["import_available"]
