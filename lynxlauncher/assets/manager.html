@@ -1824,8 +1824,13 @@ async function simpleStart() {
 async function updateStep() {  // one look at the update; null = the app is restarting (connection lost)
   try { return (await api("GET", "launcher/state")).update; } catch (e) { return null; }
 }
-async function reloadWhenBack() {
-  for (;;) { await new Promise(r => setTimeout(r, 1000)); try { await api("GET", "ping"); location.reload(); return; } catch (e) { /* not up yet */ } }
+const PAGE_VERSION = "__LYNX_VERSION__";  // the version of the app that served this page
+async function reloadWhenBack() {  // after an update: wait for the NEW app (an answer from the old one doesn't count), then reload
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    try { if ((await api("GET", "ping")).version !== PAGE_VERSION) { location.reload(); return; } } catch (e) { /* not up yet */ }
+  }
+  toast("The launcher updated but didn't restart by itself. Close it and open it again.", "error");
 }
 async function waitForSelfUpdate() {
   svSet("Updating the launcher…", "", null);
@@ -1833,7 +1838,7 @@ async function waitForSelfUpdate() {
     const st = await updateStep();
     if (st === null) { svSet("Restarting the launcher…", "", null); await reloadWhenBack(); return; }
     if (st.state === "downloading") svSet("Updating the launcher to v" + st.version + "…", "", st.progress);
-    else if (st.state === "ready") svSet("Restarting the launcher…", "", null);
+    else if (st.state === "ready") { svSet("Restarting the launcher…", "", null); await reloadWhenBack(); return; }
     else if (st.state === "failed") { svSet(null, "The launcher update failed (" + st.error + "); continuing with this version."); break; }
     else if (st.state === "uptodate" || st.state === "idle" || (st.state === "available" && i > 20)) break;
     await new Promise(r => setTimeout(r, 500));
@@ -1966,7 +1971,7 @@ async function launcherCards(card, reload) {
           if (st === null) { out.textContent = " Restarting…"; await reloadWhenBack(); return; }
           if (st.state === "downloading") out.textContent = " Downloading v" + st.version + "… " + Math.round(st.progress * 100) + "%";
           else if (st.state === "failed") { out.textContent = " The update failed: " + st.error; break; }
-          else if (st.state === "ready") out.textContent = " Restarting…";
+          else if (st.state === "ready") { out.textContent = " Restarting…"; await reloadWhenBack(); return; }
           else if (st.state === "available") { out.textContent = " v" + st.version + " is available; it installs when nothing else is running."; break; }
           else if (st.state !== "checking") { out.textContent = " You're up to date."; break; }
         }
@@ -1978,7 +1983,11 @@ async function launcherCards(card, reload) {
 }
 
 // the app quits a few minutes after its page is gone: this tells it we're still here
-setInterval(() => { fetch("/api/ping", { headers: { "X-Lynx-Token": TOKEN } }).catch(() => {}); }, 20000);
+// (and if the app behind this page was replaced by a newer version, this page is stale: reload it)
+setInterval(() => {
+  fetch("/api/ping", { headers: { "X-Lynx-Token": TOKEN } }).then(r => r.json())
+    .then(d => { if (d && d.version && d.version !== PAGE_VERSION) location.reload(); }).catch(() => {});
+}, 20000);
 
 // start: the simple view for everyone on this computer, unless Settings says otherwise;
 // a phone always gets the manager
