@@ -206,6 +206,9 @@ def main() -> None:
         wait_for(f"the log line {want!r}", lambda: want in log_text(data))
         # the restarted app must come back on the same port with the same token
         first = before
+        if WIN:  # the new process writes its state file a moment after it starts serving
+            wait_for("the new process to write its state file",
+                     lambda: (read_state(data) or {}).get("pid") not in (None, pid_before))
         base, token, ping, pid2 = up(data, port)
         pids.append(pid2)
         if token != first["token"]:
