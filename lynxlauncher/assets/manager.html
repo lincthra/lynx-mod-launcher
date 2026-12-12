@@ -1770,6 +1770,10 @@ if (chan) chan.onmessage = () => {  // settings changed in the other window: the
 async function openSettings() {
   if (LOCAL && !OWN_WINDOW && view === "simple") {  // a bigger window of its own; inline only if we can't open one
     try { if ((await api("POST", "launcher/open-settings")).opened) return; } catch (e) { /* fall through */ }
+    // The app serving this page can't open windows (it is the background phone-access copy, started with
+    // --no-window): open a pop-up from the page itself, which is a window of the same browser.
+    const pop = window.open(location.origin + "/?view=settings&win=1", "lynx-settings", "popup=yes,width=980,height=760");
+    if (pop) { try { pop.focus(); } catch (e) { /* fine */ } return; }
   }
   viewBeforeSettings = view === "settings" ? viewBeforeSettings : view;
   if (view === "advanced") { showPage("settings"); return; }
