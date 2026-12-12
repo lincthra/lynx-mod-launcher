@@ -53,6 +53,16 @@ def parse_version(v: str) -> tuple[int, ...]:
     return tuple(int(n) for n in nums[:4]) or (0,)
 
 
+def version_key(v: str) -> tuple:
+    """Order versions: 0.3.4 < 0.3.5.dev2 < 0.3.5 (setuptools-scm style; anything odd sorts first)."""
+    m = re.match(r"(\d+(?:\.\d+)*)(?:\.dev(\d+))?", v or "")
+    if not m:
+        return ((), 0, 0)
+    release = tuple(int(x) for x in m.group(1).split("."))
+    release += (0,) * (3 - len(release))
+    return (release, 0 if m.group(2) else 1, int(m.group(2) or 0))
+
+
 def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
@@ -72,7 +82,7 @@ def check(update_url: str, current: str, fetcher, platform: str | None = None) -
         raise UpdateError(f"latest.json is malformed: {e}") from e
     if not re.fullmatch(r"[0-9a-f]{64}", info.sha256):
         raise UpdateError("latest.json has a bad sha256")
-    if parse_version(info.version) <= parse_version(current):
+    if version_key(info.version) <= version_key(current):
         return None
     return info
 

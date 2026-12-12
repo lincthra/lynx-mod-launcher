@@ -8,6 +8,7 @@ runner so the page can poll progress the same way for every long task.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -20,6 +21,7 @@ from .profiles import ProfileError
 log = logging.getLogger(__name__)
 
 START_VIEWS = ("simple", "advanced")
+DEFAULT_PACK = "default"  # the one published pack today (the baked-in manifest); more come with subscriptions
 LAUNCH_MODES = ("auto", "steam", "direct")
 BUSY_KINDS = ("sync", "launch", "update")  # one of these running blocks starting another
 
@@ -40,26 +42,46 @@ class LauncherService:
             import os
 
             from . import build_config
-            from .launcher_app import LauncherCore
+            from .launcher_app import LauncherCore, update_args
 
             url = os.environ.get("LYNX_MANIFEST_URL") or build_config.MANIFEST_URL
-            update_url = os.environ.get("LYNX_UPDATE_URL") or build_config.UPDATE_URL
-            self._core = LauncherCore(url, update_url=update_url)
+            self._core = LauncherCore(url, **update_args())
         return self._core
 
     @property
     def log_dir(self) -> Path:
         return self.core.data_dir / "logs"
 
-    def default_profile(self):
-        """The manager profile Simple is set to use, or None for the published pack (also if it's gone)."""
-        name = self.core.settings.default_profile
-        if not name:
+    def target(self) -> tuple[str, str]:
+        """What the Simple view is set to use: ("pack", id) or ("profile", name).
+
+        Only one published pack exists for now (id "default", the baked-in manifest); more come with
+        subscriptions. A profile that has since been deleted falls back to the first pack.
+        """
+        raw = self.core.settings.simple_target
+        if raw.startswith("profile:"):
+            return "profile", raw[8:]
+        return "pack", raw[5:] if raw.startswith("pack:") else DEFAULT_PACK
+
+    def own_profile(self):
+        """The player's own manager profile when Simple is set to one (None for a pack, or if it's gone)."""
+        kind, name = self.target()
+        if kind != "profile":
             return None
         try:
             return self.app.store.get(name)
         except ProfileError:
             return None
+
+    def packs(self) -> list[dict]:
+        return [{"id": DEFAULT_PACK, "name": self.pack_name()}]
+
+    def pack_name(self) -> str:
+        try:
+            m = json.loads((self.core.profile_dir / ".lynx" / "manifest.json").read_text("utf-8"))
+            return str(m.get("name") or "Published pack")
+        except (OSError, ValueError, AttributeError):
+            return "Published pack"
 
     def _busy(self) -> bool:
         return any(j.kind in BUSY_KINDS for j in self.app.jobs.running())
@@ -70,11 +92,15 @@ class LauncherService:
         core = self.core
         game = core.find_game()
         view = core.settings.start_view
-        prof = self.default_profile()
+        prof = self.own_profile()
+        kind, name = self.target()
         return {
-            "default_profile": prof.name if prof else "",
+            "simple_target": f"profile:{prof.name}" if prof else f"pack:{name if kind == 'pack' else DEFAULT_PACK}",
+            "packs": self.packs(),
             "profiles": [p.name for p in self.app.store.list()],
-            "profile_missing": bool(core.settings.default_profile and prof is None),
+            "target_missing": kind == "profile" and prof is None,
+            "update_channel": core.channel,
+            "update_channel_available": bool(core.test_update_url),
             "version": __version__,
             "start_view": view if view in START_VIEWS else "simple",
             "game_dir": str(game) if game else "",
@@ -89,7 +115,7 @@ class LauncherService:
         }
 
     def _target(self):
-        prof = self.default_profile()
+        prof = self.own_profile()
         if prof is not None:
             return self.app._server_target(prof)
         if self.app.server_target_fn:
@@ -121,7 +147,7 @@ class LauncherService:
         if self._busy():
             raise ProfileError("Something is already running. Wait for it to finish.")
         core = self.core
-        prof = self.default_profile()
+        prof = self.own_profile()
         if prof is not None:  # one of the player's own profiles: nothing to download
             def look(job):
                 fresh = type(prof).load(prof.path)
@@ -175,7 +201,7 @@ class LauncherService:
         core = self.core
         if any(j.kind in ("sync", "update") for j in self.app.jobs.running()):
             raise ProfileError("Wait for the update to finish first.")
-        prof = self.default_profile()
+        prof = self.own_profile()
         if prof is not None:
             return self.app.launch(prof.name, body)
         if core.find_game() is None:
@@ -207,11 +233,17 @@ class LauncherService:
             if body["launch_mode"] not in LAUNCH_MODES:
                 raise ProfileError("Unknown launch mode.")
             s.launch_mode = body["launch_mode"]
-        if "default_profile" in body:
-            name = str(body["default_profile"])
-            if name:
-                self.app.store.get(name)  # must exist
-            s.default_profile = name
+        if "simple_target" in body:
+            t = str(body["simple_target"])
+            if t.startswith("profile:"):
+                self.app.store.get(t[8:])  # must exist
+            elif t not in ("",) + tuple(f"pack:{p['id']}" for p in self.packs()):
+                raise ProfileError("Unknown pack or profile.")
+            s.simple_target = t
+        if "update_channel" in body:
+            if body["update_channel"] not in ("stable", "test"):
+                raise ProfileError("Update channel must be stable or test.")
+            s.update_channel = str(body["update_channel"])
         if "auto_update" in body:
             s.auto_update = "yes" if body["auto_update"] else "no"
         s.save()

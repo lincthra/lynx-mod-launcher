@@ -78,14 +78,7 @@ def running_url() -> str | None:
     return found[0] if found else None
 
 
-def version_key(v: str) -> tuple:
-    """Order versions: 0.3.4 < 0.3.5.dev2 < 0.3.5 (setuptools-scm style; anything odd sorts first)."""
-    m = re.match(r"(\d+(?:\.\d+)*)(?:\.dev(\d+))?", v or "")
-    if not m:
-        return ((), 0, 0)
-    release = tuple(int(x) for x in m.group(1).split("."))
-    release += (0,) * (3 - len(release))
-    return (release, 0 if m.group(2) else 1, int(m.group(2) or 0))
+from .selfupdate import version_key  # noqa: E402
 
 
 def should_replace(mine: tuple[str, str], theirs: tuple[str, str]) -> bool:

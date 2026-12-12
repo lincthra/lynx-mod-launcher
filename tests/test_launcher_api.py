@@ -156,7 +156,7 @@ def test_settings_round_trip_and_validation(env):
 def test_self_update_installs_when_idle_and_relaunches(env, monkeypatch):
     base, app, core = env
     monkeypatch.setattr(selfupdate, "is_frozen", lambda: True)
-    core.update_url = "http://example.invalid/latest.json"
+    core.stable_update_url = "http://example.invalid/latest.json"
     info = selfupdate.UpdateInfo("9.9.9", "http://x/exe", "0" * 64, 1)
     monkeypatch.setattr(core, "check_self_update", lambda: info)
     seen = {}
@@ -174,7 +174,7 @@ def test_self_update_installs_when_idle_and_relaunches(env, monkeypatch):
 def test_self_update_waits_while_something_runs_and_reports_failure(env, monkeypatch):
     base, app, core = env
     monkeypatch.setattr(selfupdate, "is_frozen", lambda: True)
-    core.update_url = "http://example.invalid/latest.json"
+    core.stable_update_url = "http://example.invalid/latest.json"
     info = selfupdate.UpdateInfo("9.9.9", "http://x/exe", "0" * 64, 1)
     monkeypatch.setattr(core, "check_self_update", lambda: info)
     release = {"go": False}
@@ -293,20 +293,22 @@ def test_default_profile_is_validated_listed_and_falls_back_when_gone(env):
     base, app, core = env
     _own_profile(app)
     st = get(base, "/api/launcher/state")[1]
-    assert st["profiles"] == ["Mine"] and st["default_profile"] == "" and not st["profile_missing"]
-    assert post(base, "/api/launcher/settings", {"default_profile": "Nope"})[0] == 400
-    st = post(base, "/api/launcher/settings", {"default_profile": "Mine"})[1]
-    assert st["default_profile"] == "Mine" and st["can_launch"] is True  # the profile's own BepInEx, no sync needed
+    assert st["profiles"] == ["Mine"] and st["simple_target"] == "pack:default" and not st["target_missing"]
+    assert st["packs"][0]["id"] == "default"
+    assert post(base, "/api/launcher/settings", {"simple_target": "profile:Nope"})[0] == 400
+    st = post(base, "/api/launcher/settings", {"simple_target": "profile:Mine"})[1]
+    assert st["simple_target"] == "profile:Mine" and st["can_launch"] is True  # the profile's own BepInEx, no sync needed
     app.store.delete("Mine")
     st = get(base, "/api/launcher/state")[1]
-    assert st["default_profile"] == "" and st["profile_missing"] is True
-    assert post(base, "/api/launcher/settings", {"default_profile": ""})[1]["profile_missing"] is False
+    assert st["simple_target"] == "pack:default" and st["target_missing"] is True
+    assert post(base, "/api/launcher/settings", {"simple_target": "pack:default"})[1]["target_missing"] is False
+    assert post(base, "/api/launcher/settings", {"simple_target": "pack:nope"})[0] == 400
 
 
 def test_simple_view_with_a_default_profile_skips_the_download_and_launches_that_profile(env):
     base, app, core = env
     _own_profile(app)
-    post(base, "/api/launcher/settings", {"default_profile": "Mine"})
+    post(base, "/api/launcher/settings", {"simple_target": "profile:Mine"})
     job = wait_job(base, post(base, "/api/launcher/sync")[1]["job"])
     assert job["result"]["headline"] == "Mine" and job["result"]["can_launch"] and "isn't updated" in job["result"]["detail"]
     assert not (core.profile_dir / "BepInEx/plugins/ModB.dll").exists()  # the published pack was not fetched
@@ -325,6 +327,16 @@ def test_server_status_follows_the_default_profile(env):
     seen = []
     app.server_target_fn = lambda path: (seen.append(path), Target("127.0.0.1", 2457, "x"))[1]
     app.server_probe_fn = lambda t: Status(True, 1, 10, "X")
-    post(base, "/api/launcher/settings", {"default_profile": "Mine"})
+    post(base, "/api/launcher/settings", {"simple_target": "profile:Mine"})
     get(base, "/api/launcher/state")
     assert seen and seen[-1] == prof.path  # asked about the profile, not the published pack
+
+
+def test_update_channel_setting_and_state(env):
+    base, app, core = env
+    st = get(base, "/api/launcher/state")[1]
+    assert st["update_channel"] == "stable" and st["update_channel_available"] is False  # no test address baked into this build
+    core.test_update_url = "http://t/latest.json"
+    assert post(base, "/api/launcher/settings", {"update_channel": "test"})[1]["update_channel"] == "test"
+    assert core.settings.update_channel == "test"
+    assert post(base, "/api/launcher/settings", {"update_channel": "nightly"})[0] == 400

@@ -104,6 +104,12 @@ the launcher checks it. If there's a newer version, it downloads it, verifies th
 the exe and restarts. Friends never re-download by hand. A failed or offline check is logged
 and ignored.
 - **Windows:** the old exe is renamed to `LynxModLauncher.exe.old` and deleted on the next start.
+- **Channels:** every push to master builds real exes and replaces the rolling `dev`
+  pre-release (not "latest", so the friends' update address never sees it). An app switched
+  to **Test** in Settings → Updates follows `dev`; **Stable** (the default for tagged builds)
+  only follows tagged releases. Test builds are public by design. Switching back to Stable
+  keeps the build you have until the next release. Test builds are versioned
+  `0.3.8.devN+g<commit>`, which sorts before `0.3.8`, so the release replaces them.
 - **Opting out:** `"auto_update": "no"` in `settings.json`, or `--no-self-update`.
 - **Running from source:** self-update is skipped.
 

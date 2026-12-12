@@ -1724,7 +1724,7 @@ async function simpleInit() {
   simpleStarted = true;
   $("sv-ver").textContent = "v" + (lstate ? lstate.version : "");
   try { lstate = await api("GET", "launcher/state"); } catch (e) { svSet("Couldn't reach the app.", e.message, 0); return; }
-  $("sv-ver").textContent = "v" + lstate.version;
+  $("sv-ver").textContent = "v" + lstate.version + (lstate.update_channel === "test" && lstate.update_channel_available ? " · test channel" : "");
   showServer(lstate.server);
   if (!serverTimer) serverTimer = setInterval(pollServer, 20000);
   if (["checking", "downloading", "available", "ready"].includes(lstate.update.state)) { await waitForSelfUpdate(); return; }
@@ -1825,15 +1825,21 @@ async function launcherCards(card, reload) {
   sw.onclick = () => showView(sw.textContent.includes("Simple") ? "simple" : "advanced");
   l1.append(sw); app.append(l1);
 
-  const sv = card("Simple view", "Which profile the Simple view loads and launches. The published pack is the one friends get; it updates from the server each time. Your own profiles are launched as they are, with no update.");
-  const l0 = el("div", "line row2"); l0.append("Default profile");
+  const sv = card("Simple view", "What the Simple view loads and launches. A published pack updates from its server each time you open the app. Your own profiles are launched as they are, with no update.");
+  const l0 = el("div", "line row2"); l0.append("Loads");
   const dp = el("select");
-  const o0 = el("option", null, "The published pack (updates from the server)"); o0.value = ""; dp.appendChild(o0);
-  for (const n of ls.profiles) { const o = el("option", null, n); o.value = n; dp.appendChild(o); }
-  dp.value = ls.default_profile;
-  dp.onchange = () => save({ default_profile: dp.value }).then(() => { simpleStarted = false; toast("Saved. The Simple view will use " + (dp.value || "the published pack") + "."); });
+  const g1 = document.createElement("optgroup"); g1.label = "Published packs";
+  for (const p of ls.packs) { const o = el("option", null, p.name); o.value = "pack:" + p.id; g1.appendChild(o); }
+  dp.appendChild(g1);
+  if (ls.profiles.length) {
+    const g2 = document.createElement("optgroup"); g2.label = "My profiles";
+    for (const n of ls.profiles) { const o = el("option", null, n); o.value = "profile:" + n; g2.appendChild(o); }
+    dp.appendChild(g2);
+  }
+  dp.value = ls.simple_target;
+  dp.onchange = () => save({ simple_target: dp.value }).then(() => { simpleStarted = false; toast("Saved. The Simple view will use " + dp.options[dp.selectedIndex].text + "."); });
   l0.append(dp); sv.append(l0);
-  if (ls.profile_missing) sv.append(el("div", "line bad", "The profile you picked earlier is gone, so the Simple view is using the published pack."));
+  if (ls.target_missing) sv.append(el("div", "line bad", "The profile you picked earlier is gone, so the Simple view is using a published pack."));
 
   const game = card("Valheim");
   const l2 = el("div", "line"); const inp = el("input"); inp.type = "text"; inp.value = ls.game_dir; inp.placeholder = "Valheim folder (the one with valheim.exe)";
@@ -1850,6 +1856,14 @@ async function launcherCards(card, reload) {
   sw2.onclick = async () => { await save({ auto_update: !ls.auto_update }); reload(); };
   l4.append(sw2, el("span", null, ls.auto_update ? "Update automatically" : "Updates are off"));
   up.append(l4);
+  if (ls.update_channel_available) {
+    const lc = el("div", "line row2"); lc.append("Update channel");
+    const ch = el("select");
+    for (const [v, t] of [["stable", "Stable (recommended)"], ["test", "Test: every change, may be broken"]]) { const o = el("option", null, t); o.value = v; ch.appendChild(o); }
+    ch.value = ls.update_channel;
+    ch.onchange = async () => { await save({ update_channel: ch.value }); toast(ch.value === "test" ? "On the test channel: updates come from every new build." : "Back on stable. You keep this build until the next release."); reload(); };
+    lc.append(ch); up.append(lc);
+  }
   const l5 = el("div", "line");
   if (!ls.can_self_update) l5.append(el("span", null, "This copy of the app is run from source, so it doesn't update itself."));
   else {

@@ -29,7 +29,8 @@ class Settings:
     auto_update: str = "yes"   # "no" = never replace the launcher exe with a newer release
     last_mod_count: str = ""   # mods BepInEx loaded last time; sizes the splash progress bar
     start_view: str = "simple"  # simple | advanced: which view the app opens in
-    default_profile: str = ""   # a manager profile the Simple view loads and launches; "" = the published pack
+    simple_target: str = ""     # what the Simple view loads and launches: "" / "pack:<id>" / "profile:<name>"
+    update_channel: str = ""    # stable | test; "" = the channel this build was made for
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
@@ -65,6 +66,17 @@ def setup_logging(data_dir: Path, verbose: bool = False) -> Path:
     return log_path
 
 
+def update_args(disabled: bool = False) -> dict:
+    """The self-update addresses and default channel for LauncherCore (LYNX_UPDATE_URL overrides both channels)."""
+    if disabled:
+        return {}
+    env = os.environ.get("LYNX_UPDATE_URL")
+    if env:
+        return {"update_url": env, "test_update_url": env}
+    return {"update_url": build_config.UPDATE_URL, "test_update_url": build_config.TEST_UPDATE_URL,
+            "default_channel": build_config.DEFAULT_CHANNEL}
+
+
 class LauncherCore:
     def __init__(
         self,
@@ -74,9 +86,13 @@ class LauncherCore:
         game_dir: Path | None = None,
         fetcher: Fetcher | None = None,
         update_url: str = "",
+        test_update_url: str = "",
+        default_channel: str = "stable",
     ):
         self.manifest_url = manifest_url
-        self.update_url = update_url
+        self.stable_update_url = update_url
+        self.test_update_url = test_update_url
+        self.default_channel = default_channel if default_channel in ("stable", "test") else "stable"
         self.data_dir = Path(data_dir) if data_dir else user_data_dir()
         self.profile_dir = Path(profile_dir) if profile_dir else self.data_dir / "profile"
         self.settings = Settings.load(self.data_dir / "settings.json")
@@ -105,6 +121,18 @@ class LauncherCore:
         return True
 
     # -- self-update ---------------------------------------------------------
+
+    @property
+    def channel(self) -> str:
+        c = self.settings.update_channel
+        return c if c in ("stable", "test") else self.default_channel
+
+    @property
+    def update_url(self) -> str:
+        """Where this install looks for a newer version: its channel's address (test falls back to stable)."""
+        if self.channel == "test" and self.test_update_url:
+            return self.test_update_url
+        return self.stable_update_url
 
     def self_update_enabled(self) -> bool:
         return bool(self.update_url) and selfupdate.is_frozen() and self.settings.auto_update.lower() != "no"
@@ -233,8 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     url = args.manifest_url or os.environ.get("LYNX_MANIFEST_URL") or build_config.MANIFEST_URL
     data_dir = args.data_dir or user_data_dir()
     log_path = setup_logging(data_dir, args.verbose)
-    update_url = "" if args.no_self_update else (os.environ.get("LYNX_UPDATE_URL") or build_config.UPDATE_URL)
-    core = LauncherCore(url, data_dir, args.profile_dir, args.game_dir, update_url=update_url)
+    core = LauncherCore(url, data_dir, args.profile_dir, args.game_dir, **update_args(args.no_self_update))
     if selfupdate.is_frozen():
         selfupdate.cleanup_old()
 

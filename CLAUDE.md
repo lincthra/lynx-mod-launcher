@@ -59,6 +59,14 @@ never hardcode playthrough names; it must be reusable across playthroughs.
   publisher changes, rerun `pipx install --force .`. Master pushes build but
   don't release; the release job runs only on v* tags.
 
+## Release channels
+- Push to master = CI builds the exes and replaces the public rolling pre-release `dev`
+  (Test channel). Tag `v*` = stable release, the only thing friends' installs follow.
+  Pushing master still reaches the public (test channel only): ask before pushing, and
+  before tagging. Master builds default to the Test channel, tag builds to Stable.
+- The Simple view's target setting is `simple_target` ("pack:<id>" / "profile:<name>"),
+  built for several subscribed packs; only one pack (id "default") exists until stage 3.
+
 ## Rules (Michael's decisions)
 - NEVER automate restarting the Valheim server. No auto stop/start in the
   publisher or shortcuts. He often delays restarts until nobody is playing.
