@@ -160,6 +160,25 @@ def icon_file() -> Path:
     return Path(__file__).with_name("assets") / "icons" / "lynx-256.png"
 
 
+def wayland_app_id(chrome: str | None) -> str:
+    """The id a Chromium-family browser gives an --app window on Wayland.
+
+    It ignores --class there and names the window <browser>-<host>__<path>-<profile>, so the menu entry's
+    StartupWMClass has to say that for the taskbar to find our icon (else KDE shows a generic Wayland "W").
+    """
+    name = Path(chrome or "").name.lower()
+    for start, prefix in (("vivaldi", "vivaldi"), ("google-chrome", "chrome"), ("chrome", "chrome"), ("chromium", "chromium"),
+                          ("brave", "brave"), ("microsoft-edge", "msedge"), ("msedge", "msedge"), ("opera", "opera")):
+        if name.startswith(start):
+            return f"{prefix}-127.0.0.1__-Default"
+    return APP_ID
+
+
+def window_class() -> str:
+    on_wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    return wayland_app_id(find_chromium()) if on_wayland else APP_ID
+
+
 def install_desktop_entry() -> None:
     """Linux: one menu entry with the lynx icon, which also gives the window its taskbar icon."""
     if not sys.platform.startswith("linux"):
@@ -172,7 +191,7 @@ def install_desktop_entry() -> None:
     else:
         exec_line = shutil.which("lynx-launcher") or f'"{sys.executable}" -m lynxlauncher.launcher_app'
     entry = (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nComment=Valheim mods: update and launch\n"
-             f"Exec={exec_line}\nIcon={APP_ID}\nTerminal=false\nCategories=Game;\nStartupWMClass={APP_ID}\n")
+             f"Exec={exec_line}\nIcon={APP_ID}\nTerminal=false\nCategories=Game;\nStartupWMClass={window_class()}\n")
     try:
         for size in (16, 24, 32, 48, 64, 128, 256):  # every size, so the taskbar never scales a big one down
             src = (icons / f"lynx-{size}.png").read_bytes()
@@ -213,7 +232,7 @@ def find_chromium() -> str | None:
 
 SIMPLE_SIZE = (520, 300)     # the slim launcher window
 ADVANCED_SIZE = (1180, 780)  # the manager
-SETTINGS_SIZE = (680, 780)   # Settings opens in its own window
+SETTINGS_SIZE = (980, 760)   # Settings opens in its own window
 
 
 def window_size(view: str | None) -> tuple[int, int]:

@@ -149,8 +149,22 @@ body.simple { background: var(--panel); }
 .sv .helpmenu { position: absolute; background: var(--raise); border: 1px solid var(--border); border-radius: 8px; padding: 4px; z-index: 5; display: grid; }
 .sv .helpmenu button { text-align: left; border: 0; background: none; }
 .sv #sv-folder input { margin: 6px 0 8px; }
-#settings-page { max-width: 760px; margin: 0 auto; padding: 16px 20px 40px; }
-#settings-page .back { margin-bottom: 8px; }
+#settings-page { padding: 0; }
+#settings-page .back { margin: 10px 0 0 16px; }
+.setbody.wide { max-width: none; padding: 0; display: block; }
+.setlayout { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
+.setnav { border-right: 1px solid var(--border); padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); }
+.setnav h2 { margin: 0 8px 12px; font-size: 15px; }
+.setnav button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; color: var(--muted); font-size: 14px; }
+.setnav button:hover { background: var(--raise); color: var(--fg); }
+.setnav button.on { background: var(--raise); color: var(--fg); font-weight: 600; }
+.setcards { display: grid; gap: 14px; align-content: start; padding: 18px 28px 40px; }
+@media (max-width: 700px) {
+  .setlayout { grid-template-columns: 1fr; min-height: 0; }
+  .setnav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--border); padding: 8px; }
+  .setnav h2 { display: none; }
+  .setcards { padding: 14px; }
+}
 .card select { margin-left: 8px; }
 .card .line.row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 760px) { .tools .lbl { display: none; } .filter { flex-wrap: wrap; } }
@@ -1568,12 +1582,30 @@ async function loadSettings(target) {
   const body = target || $("set-body"); body.replaceChildren(el("div", "empty", "Loading…"));
   let st;
   try { st = await api("GET", "settings"); } catch (e) { body.replaceChildren(el("div", "empty", e.message)); return; }
-  body.replaceChildren();
+  body.replaceChildren(); body.classList.add("wide");
   const r = st.remote, ts = st.tailscale;
-  const card = (title, text) => { const c = el("div", "card"); c.append(el("h3", null, title)); if (text) c.append(el("p", null, text)); body.appendChild(c); return c; };
+  const layout = el("div", "setlayout"), nav = el("nav", "setnav"), cards = el("div", "setcards");
+  layout.append(nav, cards); body.appendChild(layout);
+  const card = (title, text, cat) => {  // cat = the side-menu category this card sits under
+    const c = el("div", "card"); c.dataset.cat = cat || "General"; c.append(el("h3", null, title)); if (text) c.append(el("p", null, text));
+    cards.appendChild(c); return c;
+  };
+  const buildNav = () => {  // one button per category; shows that category's cards
+    const cats = [...new Set([...cards.children].map(c => c.dataset.cat))];
+    if (!cats.includes(settingsCat)) settingsCat = cats[0];
+    nav.replaceChildren(el("h2", null, "Settings"));
+    const show = () => { for (const c of cards.children) c.hidden = c.dataset.cat !== settingsCat; for (const b of nav.querySelectorAll("button")) b.classList.toggle("on", b.textContent === settingsCat); };
+    if (cats.length < 2) { nav.hidden = true; layout.style.gridTemplateColumns = "1fr"; }
+    for (const c of cats) { const b = el("button", null, c); b.onclick = () => { settingsCat = c; show(); }; nav.appendChild(b); }
+    show();
+  };
+  try { await settingsBody(st, card, r, ts, body); } finally { buildNav(); }
+}
+let settingsCat = "General";
+async function settingsBody(st, card, r, ts, body) {
   if (LOCAL) await launcherCards(card, () => loadSettings(body));
 
-  const phone = card("Phone access", "Use the manager from your phone over Tailscale: browse, install, update, publish and restart the server. Only devices in your tailnet can reach it, and they need the password.");
+  const phone = card("Phone access", "Use the manager from your phone over Tailscale: browse, install, update, publish and restart the server. Only devices in your tailnet can reach it, and they need the password.", "Phone access");
   if (st.is_remote) {
     phone.append(el("div", "line ok", "You're connected from another device."));
     const out = el("button", null, "Sign out of this device");
@@ -1638,7 +1670,7 @@ async function loadSettings(target) {
   }
 
   // background
-  const bg = card("Keep running in the background", "Without this, phone access only works while the manager window is open. With it, a small background service starts the manager when you log in, and takes over when you close the window.");
+  const bg = card("Keep running in the background", "Without this, phone access only works while the manager window is open. With it, a small background service starts the manager when you log in, and takes over when you close the window.", "Phone access");
   if (!st.service.supported) bg.append(el("div", "line bad", "Not available on this system yet (it uses systemd on Linux)."));
   else {
     const l = el("div", "line"); const s2 = el("button", "switch" + (st.service.enabled ? " on" : ""));
@@ -1651,7 +1683,7 @@ async function loadSettings(target) {
   }
 
   // devices
-  const dev = card("Signed-in devices", st.sessions.length ? "" : "None yet.");
+  const dev = card("Signed-in devices", st.sessions.length ? "" : "None yet.", "Phone access");
   for (const x of st.sessions) dev.append(el("div", "sess", x.device + " · last used " + (x.seen ? new Date(x.seen * 1000).toLocaleString() : "?")));
   if (st.sessions.length) {
     const b = el("button", "danger", "Sign out all devices");
@@ -1677,7 +1709,7 @@ let fitToken = 0;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
   if (!LOCAL || (v === "settings" && !OWN_WINDOW) || sizedFor === v) return;
   sizedFor = v;
-  const [w, h] = v === "advanced" ? [1180, 780] : v === "settings" ? [680, 780] : [520, 300], mine = ++fitToken;
+  const [w, h] = v === "advanced" ? [1180, 780] : v === "settings" ? [980, 760] : [520, 300], mine = ++fitToken;
   // Some browsers (Vivaldi) resize an app window again just after it opens, so check a few times.
   for (const wait of [0, 700, 1800, 4000]) setTimeout(() => {
     if (mine !== fitToken || (Math.abs(window.outerWidth - w) < 8 && Math.abs(window.outerHeight - h) < 8)) return;
@@ -1712,8 +1744,8 @@ async function openSettings() {
   if (view === "advanced") { showPage("settings"); return; }
   showView("settings"); loadSettings($("simple-set-body"));
 }
-$("settings-back").onclick = () => { if (OWN_WINDOW) window.close(); else showView(viewBeforeSettings); };
-if (OWN_WINDOW) $("settings-back").textContent = "Close";
+$("settings-back").onclick = () => showView(viewBeforeSettings);
+if (OWN_WINDOW) $("settings-back").hidden = true;  // the window's own close button does that
 $("btn-simple").onclick = () => { $("side").classList.remove("open"); showView("simple"); };
 $("sv-adv").onclick = () => showView("advanced");
 $("sv-gear").onclick = openSettings;
@@ -1868,7 +1900,7 @@ async function launcherCards(card, reload) {
   mode.value = ls.launch_mode; mode.onchange = () => save({ launch_mode: mode.value }).then(() => toast("Saved."));
   l3.append(mode); game.append(l3);
 
-  const up = card("Updates", "The app keeps itself up to date: it checks when it starts and installs a newer version by itself.");
+  const up = card("Updates", "The app keeps itself up to date: it checks when it starts and installs a newer version by itself.", "Updates");
   const l4 = el("div", "line"); const sw2 = el("button", "switch" + (ls.auto_update ? " on" : ""));
   sw2.onclick = async () => { await save({ auto_update: !ls.auto_update }); reload(); };
   l4.append(sw2, el("span", null, ls.auto_update ? "Update automatically" : "Updates are off"));

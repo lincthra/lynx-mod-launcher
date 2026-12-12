@@ -262,6 +262,8 @@ def test_menu_entry_is_one_launcher_entry_and_the_old_manager_entry_goes(tmp_pat
     if not sys.platform.startswith("linux"):
         pytest.skip("Linux menu entries only")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
     apps = tmp_path / "applications"
     apps.mkdir()
     (apps / "lynx-mod-manager.desktop").write_text("[Desktop Entry]\nName=Lynx Mod Manager\nExec=/x --lynx-manager\n")
@@ -375,3 +377,18 @@ def test_settings_window_link_keeps_its_flags_through_the_token_redirect(env):
         opener.open(f"{base}/?t=secret-token&view=settings&win=1")
     except urllib.error.HTTPError as e:
         assert e.code == 303 and e.headers["Location"] == "/?view=settings&win=1"
+
+
+def test_wayland_taskbar_icon_matches_the_id_the_browser_gives_the_window(tmp_path, monkeypatch):
+    from lynxlauncher import manager_app
+
+    assert manager_app.wayland_app_id("/usr/bin/vivaldi-stable") == "vivaldi-127.0.0.1__-Default"  # seen on a real window
+    assert manager_app.wayland_app_id("/usr/bin/chromium") == "chromium-127.0.0.1__-Default"
+    assert manager_app.wayland_app_id("/usr/bin/google-chrome-stable") == "chrome-127.0.0.1__-Default"
+    assert manager_app.wayland_app_id(None) == manager_app.APP_ID
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-1")
+    monkeypatch.setattr(manager_app, "find_chromium", lambda: "/usr/bin/vivaldi-stable")
+    assert manager_app.window_class() == "vivaldi-127.0.0.1__-Default"
+    monkeypatch.delenv("WAYLAND_DISPLAY")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    assert manager_app.window_class() == manager_app.APP_ID  # X11 honours --class
