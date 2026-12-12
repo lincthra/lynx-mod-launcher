@@ -888,6 +888,15 @@ function launchOverlay(id, name, closeAfter) {
     let job;
     try { job = await api("GET", "jobs/" + id); } catch (e) { launchTimer = setTimeout(tick, 1500); return; }
     const x = job.detail || {};
+    if (LOCAL && (job.result || {}).splash) {  // the splash window shows the rest; this dialog (and the launcher) can go
+      clearTimeout(launchTimer); d.close();
+      if (closeAfter) {
+        try { await api("POST", "launcher/exit", {}); } catch (e) { /* still close the window */ }
+        window.close();
+        setTimeout(() => { document.body.replaceChildren(el("p", null, "Valheim is starting. You can close this window.")); document.body.style.padding = "24px"; }, 800);
+      }
+      return;
+    }
     const key = [x.loaded, x.last_mod, x.phase].join("|");
     if (key !== lastKey) { lastKey = key; lastChange = Date.now(); }
     const stalled = Date.now() - lastChange > 45000;
@@ -919,11 +928,15 @@ function launchOverlay(id, name, closeAfter) {
     }
     $("ln-errors").textContent = x.errors ? x.errors + " error(s) in the game log so far" : "";
     if (job.state === "done" && (job.result || {}).cancelled) { d.close(); return; }
+    if (job.state === "done" && (job.result || {}).failed) {  // Valheim never opened, or closed before the mods loaded
+      $("ln-status").textContent = job.message; $("ln-detail").textContent = "Open folder → BepInEx/LogOutput.log shows what happened.";
+      bar.className = "bar"; bar.firstChild.style.width = "0"; $("ln-hide").textContent = "Close"; $("ln-hide").onclick = () => d.close(); return;
+    }
     if (job.state === "done") {
       bar.className = "bar"; bar.firstChild.style.width = "100%";
       $("ln-status").textContent = job.message; $("ln-detail").textContent = "";
       $("ln-hide").textContent = "Close"; delete d.dataset.warned;
-      if (closeAfter && !job.result.gave_up && !x.errors) {  // the launcher's job is done: close it (Settings can turn this off)
+      if (closeAfter && !job.result.gave_up) {  // the launcher's job is done: close it (Settings can turn this off)
         $("ln-detail").textContent = "Closing the launcher…";
         setTimeout(async () => { try { await api("POST", "launcher/exit", {}); } catch (e) { /* still try the window */ } window.close();
           setTimeout(() => { document.body.replaceChildren(el("p", null, "Valheim is starting. You can close this window.")); document.body.style.padding = "24px"; }, 800); }, 2500);
@@ -1942,7 +1955,7 @@ async function launcherCards(card, reload) {
 
   const lcl = el("div", "line"); const swc = el("button", "switch" + (ls.close_on_launch ? " on" : ""));
   swc.onclick = async () => { await save({ close_on_launch: !ls.close_on_launch }); reload(); };
-  lcl.append(swc, el("span", null, ls.close_on_launch ? "Close the launcher when Valheim opens" : "Keep the launcher open after Valheim opens"));
+  lcl.append(swc, el("span", null, ls.close_on_launch ? "Close the launcher when Valheim starts" : "Keep the launcher open after Valheim opens"));
   game.append(lcl);
 
   const up = card("Updates", "The app keeps itself up to date: it checks when it starts and installs a newer version by itself.", "Updates");

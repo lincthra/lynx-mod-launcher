@@ -82,6 +82,8 @@ OPEN_URL_HOSTS = ("thunderstore.io", "hexium.gg")
 MAX_BODY = 4 * 1024 * 1024  # config files are edited whole
 MAX_UPLOAD = 512 * 1024 * 1024
 WATCH_SECONDS = 600  # how long a launch keeps following the game's log
+NO_START_SECONDS = 180  # no game process and no log this long after Launch: Valheim didn't open
+GAME_CHECK_SECONDS = 2.0  # how often the watch looks for the game process
 
 
 # -- background jobs (copies and launches can take a while) -------------------------------
@@ -133,6 +135,12 @@ class Jobs:
 
     def running(self) -> list[Job]:
         return [j for j in self._jobs.values() if j.state == "running"]
+
+
+def _game_running() -> bool:
+    from .launchwatch import game_running
+
+    return game_running()
 
 
 class LaunchError(Exception):
@@ -189,7 +197,8 @@ class ManagerApp:
                  get_bytes: Callable[[str], bytes] | None = None, download: Callable[[str, Path], None] | None = None,
                  watch_seconds: float = WATCH_SECONDS, poll_seconds: float = 0.5,
                  index=None, open_url_fn: Callable[[str], None] | None = None,
-                 settings=None, tailscale_fn: Callable[[], dict] | None = None, core=None):
+                 settings=None, tailscale_fn: Callable[[], dict] | None = None, core=None,
+                 game_running_fn: Callable[[], bool] | None = None):
         self.store = store or ProfileStore()
         if get_bytes is None or download is None:
             from .http import HttpFetcher
@@ -219,6 +228,9 @@ class ManagerApp:
         self.tailscale_fn = tailscale_fn
         self.on_shutdown: Callable[[], None] | None = None  # set by manager_app
         self.quit_fn: Callable[[], None] = lambda: None  # set by manager_app: close the app (window mode only)
+        # set by manager_app: show the launch splash for a job (and where its game log is); True if it opened
+        self.splash_fn: Callable[[Job, Path], bool] | None = None
+        self.game_running_fn = game_running_fn or _game_running
         self.open_window_fn: Callable[[str], bool] = lambda view: False  # set by manager_app: another window, if possible
         self.publish_cmd: list[str] | None = None  # tests: a fake lynx-publish
         self.token = token or secrets.token_urlsafe(24)
@@ -381,8 +393,15 @@ class ManagerApp:
             job.message = "Starting Valheim…"
             job.detail = {"phase": "pending", "expected": expected}
             started = time.time()
+            splash = False
+            if self.splash_fn:  # the splash is up before Steam and the game start, so it can show what goes wrong
+                try:
+                    splash = bool(self.splash_fn(job, path / "BepInEx"))
+                except Exception:  # noqa: BLE001 - never block a launch on the splash
+                    log.exception("splash failed")
+            job.result = {"splash": splash}
             warnings = launch_fn(status)
-            job.result = {"warnings": warnings}
+            job.result = {"warnings": warnings, "splash": splash}
             return self._watch(job, path, started, save_count)
         return {"job": self.jobs.start("launch", title, run).id}
 
@@ -392,6 +411,7 @@ class ManagerApp:
         expected = job.detail.get("expected", 0)
         job.message = "Valheim is starting…"
         deadline = time.monotonic() + self.watch_seconds
+        seen, misses, next_check = False, 0, 0.0  # has a game process been seen; checks in a row without one
         while time.monotonic() < deadline and not job.cancel:
             st = watcher.poll()
             job.detail = {"phase": st.phase, "loaded": st.loaded, "total": st.total or expected,
@@ -405,6 +425,20 @@ class ManagerApp:
                 if count:
                     save_count(count)
                 return {**job.result, "loaded": count, "errors": len(st.errors)}
+            if time.monotonic() >= next_check:  # log errors alone are not a failed launch; a dead game is
+                next_check = time.monotonic() + GAME_CHECK_SECONDS
+                if self.game_running_fn():
+                    seen, misses = True, 0
+                elif seen:
+                    misses += 1
+            if seen and misses >= 2:
+                job.message = "Valheim closed before the mods finished loading."
+                job.detail["phase"] = "failed"
+                return {**job.result, "failed": "crashed", "loaded": st.loaded, "errors": len(st.errors)}
+            if not seen and st.phase == "waiting" and time.time() - started > NO_START_SECONDS:
+                job.message = "Valheim didn't open."
+                job.detail["phase"] = "failed"
+                return {**job.result, "failed": "no-start"}
             time.sleep(self.poll_seconds)
         job.message = "Stopped watching. Valheim may still be starting."
         return {**job.result, "gave_up": True}

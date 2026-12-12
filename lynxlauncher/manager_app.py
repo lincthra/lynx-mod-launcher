@@ -360,9 +360,11 @@ def _bind(app, port: int, retries: int):
 
 def _wait_idle(app) -> None:
     """Keep serving until nobody has looked at the page for a while (a tab we can't watch)."""
+    from . import splash
+
     while True:
         time.sleep(2)
-        if app.jobs.running():
+        if app.jobs.running() or splash.is_active():
             app.touch()
         elif time.monotonic() - app.last_seen > IDLE_SECONDS:
             return
@@ -372,7 +374,7 @@ def run_app(core, args) -> int:
     import threading
 
     """Start the server and show the window. `args` comes from launcher_app.main()."""
-    from . import selfupdate
+    from . import selfupdate, splash
     from .manager_server import BUILD, ManagerApp
     from .profiles import ProfileStore
 
@@ -409,7 +411,7 @@ def run_app(core, args) -> int:
             app.remote_srv.server_close()
 
     def cleanup() -> None:
-        while any(j.kind != "launch" for j in app.jobs.running()):  # don't cut a copy off halfway
+        while any(j.kind != "launch" for j in app.jobs.running()) or splash.is_active():  # copies, the launch splash
             time.sleep(0.5)
         stop_serving()
         clear_state()
@@ -430,6 +432,10 @@ def run_app(core, args) -> int:
             os._exit(0)
         threading.Thread(target=go, name="quit", daemon=True).start()
     app.quit_fn = quit_now
+
+    def show_splash(job, log_dir: Path) -> bool:
+        return splash.show(job, lambda: app.open_folder_fn(log_dir))
+    app.splash_fn = show_splash
 
     def shutdown_for_newer() -> None:
         time.sleep(0.3)  # let the "ok" reach the new app first

@@ -236,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import publisher
 
         return publisher.main(args_in[1:])
+    if args_in[:1] == ["--splash-selftest"]:  # CI: does the packaged Tcl/Tk open the launch splash?
+        from . import splash
+
+        return splash.selftest()
     if args_in[:1] == ["--lynx-manager"]:  # the manager used to be a separate program: same app now
         args_in = args_in[1:]
         argv = args_in

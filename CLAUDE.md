@@ -8,7 +8,7 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 
 ## What it does
 - ONE app (since the single-app work): a local Python server plus a web page shown in
-  its own window (no tkinter). It opens in the Simple view (the friends' launcher):
+  its own window (tkinter is used only for the borderless launch splash, lynxlauncher/splash.py, which falls back to the in-page dialog). It opens in the Simple view (the friends' launcher):
   fetches manifest.json (path, size, SHA-256) over HTTPS, syncs a launcher-owned
   profile, points BepInEx doorstop at it, and launches Valheim. Install once,
   click Launch, always in sync. Supports Windows, native Linux and Proton. A gear

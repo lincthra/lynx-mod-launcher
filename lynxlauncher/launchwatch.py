@@ -14,6 +14,8 @@ Two progress signals, because a profile's BepInEx.cfg may leave Info lines out o
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -109,3 +111,32 @@ class LaunchWatcher:
             return
         if st.phase != "ready":
             st.phase = "loading"
+
+
+def game_running(proc: Path = Path("/proc")) -> bool:
+    """Is a Valheim game process alive? (native Linux: valheim.x86_64, Proton and Windows: valheim.exe)
+
+    Used to tell "Valheim closed before the mods finished loading" from "still starting". A dedicated
+    server (valheim_server...) doesn't count.
+    """
+    if sys.platform.startswith("win"):
+        try:
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq valheim.exe", "/NH", "/FO", "CSV"], capture_output=True,
+                                 text=True, timeout=10, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return "valheim.exe" in out.lower()
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return False
+    for d in entries:
+        if not d.name.isdigit():
+            continue
+        try:
+            comm = d.joinpath("comm").read_text("utf-8", "replace").strip().lower()
+        except OSError:
+            continue
+        if comm.startswith("valheim") and "server" not in comm:
+            return True
+    return False

@@ -187,6 +187,19 @@ def main() -> None:
         proc.wait(timeout=30)
         srv.stop()
 
+        # ---- 1b. the launch splash: the packaged Tcl/Tk opens a window and it closes by itself -------------
+        step("open the launch splash (--splash-selftest)")
+        cmd = [str(exe), "--splash-selftest"]
+        if not WIN and not os.environ.get("DISPLAY"):
+            xvfb = shutil.which("xvfb-run")
+            cmd = [xvfb, "-a", *cmd] if xvfb else None
+        if cmd is None:
+            print("-- no display and no xvfb-run: splash check skipped", flush=True)
+        else:
+            r = subprocess.run(cmd, cwd=str(exe.parent), timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if r.returncode != 0:
+                fail("the splash selftest failed (is Tcl/Tk missing from the exe?): " + r.stdout.decode(errors="replace")[-400:])
+
         # ---- 2. self-update: download, verify, swap, restart into the new exe -------------------------
         step("start the exe again with a newer version on offer")
         app_dir = work / "app2"

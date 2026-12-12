@@ -47,6 +47,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install pyinstaller certifi setuptools-scm
+      - name: A virtual display for the splash check
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
       # Set the MANIFEST_URL repository variable (Settings → Secrets and variables → Actions → Variables).
       # Tag builds are stable releases (0.3.8). Everything else is a test build (0.3.8.dev14+gabc123)
       # that follows the test channel, so a test exe never "updates" itself to an older release.
@@ -60,7 +63,7 @@ jobs:
           python scripts/set_build_info.py "$VERSION" "${{ github.repository }}" "$CHANNEL"
       - name: PyInstaller
         run: >
-          pyinstaller --onefile --windowed --name LynxModLauncher --exclude-module tkinter
+          pyinstaller --onefile --windowed --name LynxModLauncher
           --icon lynxlauncher/assets/lynx.ico
           --add-data "lynxlauncher/assets:lynxlauncher/assets"
           --collect-data certifi launcher_main.py
