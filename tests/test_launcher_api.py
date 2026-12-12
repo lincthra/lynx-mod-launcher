@@ -281,3 +281,50 @@ def test_window_is_slim_for_the_launcher_and_big_for_the_manager():
     assert manager_app.window_size("simple") == manager_app.SIMPLE_SIZE and manager_app.SIMPLE_SIZE[0] < 700
     assert manager_app.window_size("advanced") == (1180, 780)
     assert manager_app.window_size("") == manager_app.SIMPLE_SIZE  # unknown = the launcher, like the default view
+
+
+def _own_profile(app, name="Mine"):
+    prof = app.store.create(name)
+    write(prof.path, "BepInEx/core/BepInEx.Preloader.dll", b"x")
+    return prof
+
+
+def test_default_profile_is_validated_listed_and_falls_back_when_gone(env):
+    base, app, core = env
+    _own_profile(app)
+    st = get(base, "/api/launcher/state")[1]
+    assert st["profiles"] == ["Mine"] and st["default_profile"] == "" and not st["profile_missing"]
+    assert post(base, "/api/launcher/settings", {"default_profile": "Nope"})[0] == 400
+    st = post(base, "/api/launcher/settings", {"default_profile": "Mine"})[1]
+    assert st["default_profile"] == "Mine" and st["can_launch"] is True  # the profile's own BepInEx, no sync needed
+    app.store.delete("Mine")
+    st = get(base, "/api/launcher/state")[1]
+    assert st["default_profile"] == "" and st["profile_missing"] is True
+    assert post(base, "/api/launcher/settings", {"default_profile": ""})[1]["profile_missing"] is False
+
+
+def test_simple_view_with_a_default_profile_skips_the_download_and_launches_that_profile(env):
+    base, app, core = env
+    _own_profile(app)
+    post(base, "/api/launcher/settings", {"default_profile": "Mine"})
+    job = wait_job(base, post(base, "/api/launcher/sync")[1]["job"])
+    assert job["result"]["headline"] == "Mine" and job["result"]["can_launch"] and "isn't updated" in job["result"]["detail"]
+    assert not (core.profile_dir / "BepInEx/plugins/ModB.dll").exists()  # the published pack was not fetched
+    launched = []
+    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
+    (app.store.root / "Mine" / "BepInEx").mkdir(exist_ok=True)
+    (app.store.root / "Mine" / "BepInEx" / "LogOutput.log").write_text(
+        "[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n")
+    job = wait_job(base, post(base, "/api/launcher/launch")[1]["job"])
+    assert job["state"] == "done" and launched == [app.store.root / "Mine"]
+
+
+def test_server_status_follows_the_default_profile(env):
+    base, app, core = env
+    prof = _own_profile(app)
+    seen = []
+    app.server_target_fn = lambda path: (seen.append(path), Target("127.0.0.1", 2457, "x"))[1]
+    app.server_probe_fn = lambda t: Status(True, 1, 10, "X")
+    post(base, "/api/launcher/settings", {"default_profile": "Mine"})
+    get(base, "/api/launcher/state")
+    assert seen and seen[-1] == prof.path  # asked about the profile, not the published pack

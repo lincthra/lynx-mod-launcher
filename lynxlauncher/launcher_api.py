@@ -51,6 +51,16 @@ class LauncherService:
     def log_dir(self) -> Path:
         return self.core.data_dir / "logs"
 
+    def default_profile(self):
+        """The manager profile Simple is set to use, or None for the published pack (also if it's gone)."""
+        name = self.core.settings.default_profile
+        if not name:
+            return None
+        try:
+            return self.app.store.get(name)
+        except ProfileError:
+            return None
+
     def _busy(self) -> bool:
         return any(j.kind in BUSY_KINDS for j in self.app.jobs.running())
 
@@ -60,12 +70,16 @@ class LauncherService:
         core = self.core
         game = core.find_game()
         view = core.settings.start_view
+        prof = self.default_profile()
         return {
+            "default_profile": prof.name if prof else "",
+            "profiles": [p.name for p in self.app.store.list()],
+            "profile_missing": bool(core.settings.default_profile and prof is None),
             "version": __version__,
             "start_view": view if view in START_VIEWS else "simple",
             "game_dir": str(game) if game else "",
             "game_found": game is not None,
-            "can_launch": core.can_launch(),
+            "can_launch": prof.has_bepinex() if prof else core.can_launch(),
             "launch_mode": core.settings.launch_mode if core.settings.launch_mode in LAUNCH_MODES else "auto",
             "auto_update": core.settings.auto_update.lower() != "no",
             "can_self_update": bool(core.update_url) and selfupdate.is_frozen(),
@@ -75,6 +89,9 @@ class LauncherService:
         }
 
     def _target(self):
+        prof = self.default_profile()
+        if prof is not None:
+            return self.app._server_target(prof)
         if self.app.server_target_fn:
             return self.app.server_target_fn(self.core.profile_dir)
         from . import publishctl, serverstatus
@@ -104,6 +121,17 @@ class LauncherService:
         if self._busy():
             raise ProfileError("Something is already running. Wait for it to finish.")
         core = self.core
+        prof = self.default_profile()
+        if prof is not None:  # one of the player's own profiles: nothing to download
+            def look(job):
+                fresh = type(prof).load(prof.path)
+                ok = fresh.has_bepinex()
+                mods = len(fresh.records()) + len(fresh.untracked())
+                self._srv = (0.0, self._srv[1])
+                return {"ok": ok, "headline": fresh.name, "can_launch": ok, "offline": False, "updated": 0,
+                        "detail": (f"{mods} mods. Your own profile: it isn't updated from the server." if ok
+                                   else "This profile doesn't have BepInEx installed, so it can't launch yet.")}
+            return {"job": self.app.jobs.start("sync", "Checking the profile", look).id}
 
         def run(job):
             from .sync import SyncResult
@@ -147,6 +175,9 @@ class LauncherService:
         core = self.core
         if any(j.kind in ("sync", "update") for j in self.app.jobs.running()):
             raise ProfileError("Wait for the update to finish first.")
+        prof = self.default_profile()
+        if prof is not None:
+            return self.app.launch(prof.name, body)
         if core.find_game() is None:
             raise ProfileError("Couldn't find Valheim. Pick your Valheim folder first.")
         if not core.can_launch():
@@ -176,6 +207,11 @@ class LauncherService:
             if body["launch_mode"] not in LAUNCH_MODES:
                 raise ProfileError("Unknown launch mode.")
             s.launch_mode = body["launch_mode"]
+        if "default_profile" in body:
+            name = str(body["default_profile"])
+            if name:
+                self.app.store.get(name)  # must exist
+            s.default_profile = name
         if "auto_update" in body:
             s.auto_update = "yes" if body["auto_update"] else "no"
         s.save()

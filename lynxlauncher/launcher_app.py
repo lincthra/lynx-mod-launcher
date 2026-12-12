@@ -29,6 +29,7 @@ class Settings:
     auto_update: str = "yes"   # "no" = never replace the launcher exe with a newer release
     last_mod_count: str = ""   # mods BepInEx loaded last time; sizes the splash progress bar
     start_view: str = "simple"  # simple | advanced: which view the app opens in
+    default_profile: str = ""   # a manager profile the Simple view loads and launches; "" = the published pack
 
     @classmethod
     def load(cls, path: Path) -> "Settings":

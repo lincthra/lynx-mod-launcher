@@ -218,7 +218,7 @@ def find_chromium() -> str | None:
     return None
 
 
-SIMPLE_SIZE = (580, 540)     # the slim launcher window
+SIMPLE_SIZE = (520, 340)     # the slim launcher window
 ADVANCED_SIZE = (1180, 780)  # the manager
 
 

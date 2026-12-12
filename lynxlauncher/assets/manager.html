@@ -125,8 +125,9 @@ textarea { width: 100%; min-height: 90px; background: var(--bg); border: 1px sol
 .launchbox .err2 { color: var(--amber); font-size: 13px; min-height: 1.2em; }
 
 /* Simple view: the launcher */
-#simple { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
-.sv { position: relative; width: min(520px, 96vw); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 22px 24px 18px; }
+body.simple { background: var(--panel); }
+#simple { min-height: 100%; }
+.sv { position: relative; width: 100%; padding: 18px 22px 14px; }
 .sv .gear { position: absolute; top: 10px; right: 10px; border: 0; background: none; font-size: 20px; padding: 4px 8px; color: var(--muted); }
 .sv .gear:hover { color: var(--fg); }
 .sv .head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -1671,17 +1672,18 @@ api("GET", "publish").then(st => { legacyPub = st; $("pubbadge").hidden = !isPub
 refresh().catch(e => toast("Couldn't reach the manager: " + e.message, "error", 0));
 
 // -- the app: Simple view (the launcher) and Advanced view (the manager) ---------------------------------
-let view = null, lstate = null, simpleStarted = false, syncing = false;
+let view = null, lstate = null, simpleStarted = false, syncing = false, serverTimer = null;
 function resizeFor(v) {  // the launcher is a slim window, the manager a big one (best effort: browsers may refuse)
   if (!LOCAL || v === "settings" || sizedFor === v) return;
   const first = sizedFor === null; sizedFor = v;
   if (first) return;  // the window was opened at the right size already
-  try { if (v === "advanced") window.resizeTo(1180, 780); else window.resizeTo(580, 540); } catch (e) { /* ignore */ }
+  try { if (v === "advanced") window.resizeTo(1180, 780); else window.resizeTo(520, 340); } catch (e) { /* ignore */ }
 }
 let sizedFor = null;
 function showView(v) {
   resizeFor(v);
   view = v;
+  document.body.classList.toggle("simple", v === "simple");
   $("simple").hidden = v !== "simple";
   document.querySelector(".app").hidden = v !== "advanced";
   $("settings-view").hidden = v !== "settings";
@@ -1724,7 +1726,7 @@ async function simpleInit() {
   try { lstate = await api("GET", "launcher/state"); } catch (e) { svSet("Couldn't reach the app.", e.message, 0); return; }
   $("sv-ver").textContent = "v" + lstate.version;
   showServer(lstate.server);
-  setInterval(pollServer, 20000);
+  if (!serverTimer) serverTimer = setInterval(pollServer, 20000);
   if (["checking", "downloading", "available", "ready"].includes(lstate.update.state)) { await waitForSelfUpdate(); return; }
   await simpleStart();
 }
@@ -1822,6 +1824,16 @@ async function launcherCards(card, reload) {
   const sw = el("button", null, view === "advanced" || viewBeforeSettings === "advanced" ? "Switch to Simple now" : "Switch to Advanced now");
   sw.onclick = () => showView(sw.textContent.includes("Simple") ? "simple" : "advanced");
   l1.append(sw); app.append(l1);
+
+  const sv = card("Simple view", "Which profile the Simple view loads and launches. The published pack is the one friends get; it updates from the server each time. Your own profiles are launched as they are, with no update.");
+  const l0 = el("div", "line row2"); l0.append("Default profile");
+  const dp = el("select");
+  const o0 = el("option", null, "The published pack (updates from the server)"); o0.value = ""; dp.appendChild(o0);
+  for (const n of ls.profiles) { const o = el("option", null, n); o.value = n; dp.appendChild(o); }
+  dp.value = ls.default_profile;
+  dp.onchange = () => save({ default_profile: dp.value }).then(() => { simpleStarted = false; toast("Saved. The Simple view will use " + (dp.value || "the published pack") + "."); });
+  l0.append(dp); sv.append(l0);
+  if (ls.profile_missing) sv.append(el("div", "line bad", "The profile you picked earlier is gone, so the Simple view is using the published pack."));
 
   const game = card("Valheim");
   const l2 = el("div", "line"); const inp = el("input"); inp.type = "text"; inp.value = ls.game_dir; inp.placeholder = "Valheim folder (the one with valheim.exe)";
