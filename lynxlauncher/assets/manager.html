@@ -895,6 +895,17 @@ async function launchFlow(name, profile) {
         add("Cancel", null, "cancel"); add("Start now", null, "now"); add("Wait for the server", "primary", "wait");
         d.addEventListener("close", () => resolve(picked), { once: true });
         d.showModal();
+        // The prompt is an implicit "wait, then launch": while it sits unanswered, look again, and if the
+        // server has come up meanwhile, close it and start the game (one probe at a time; a slow one is fine).
+        (async () => {
+          while (d.open) {
+            await new Promise(r => setTimeout(r, 3000));
+            if (!d.open) return;
+            let again = null;
+            try { again = await api("POST", "launcher/launch-check", extra); } catch (e) { /* try again */ }
+            if (d.open && again && again.known && again.online) { picked = "now"; d.close(); return; }
+          }
+        })();
       });
       if (pick === "cancel") return;
       wait = pick === "wait";
