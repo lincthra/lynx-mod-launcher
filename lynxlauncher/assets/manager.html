@@ -364,7 +364,7 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
     <header class="brand"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Launcher</h1><div class="ver">version __LYNX_VERSION__</div></div></header>
     <div class="plist" id="plist"></div>
     <footer>
-      <button id="btn-publish">⇪ Publish &amp; server</button>
+      <button id="btn-game">Open game folder</button>
       <button id="btn-simple" hidden>‹ Simple view</button>
       <button id="btn-settings">⚙ Settings</button>
       <button id="btn-new">New empty profile</button>
@@ -380,12 +380,13 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
         <button class="primary" id="btn-launch">Launch</button>
         <button id="btn-clone">Clone…</button>
         <button id="btn-rename">Rename…</button>
+        <button id="btn-pub">⇪ Publish &amp; server</button>
         <button id="btn-open">Open profile folder</button>
-        <button id="btn-game">Open game folder</button>
         <button class="danger" id="btn-delete">Delete…</button>
       </div>
       <div class="warn" id="pwarn" hidden></div>
     </div>
+    <div id="frame-mods" style="display:flex; flex-direction:column; min-height:0; flex:1">
     <div class="tabs" id="tabs" hidden>
       <button class="tab on" id="tab-installed">Installed</button>
       <button class="tab" id="tab-browse">Browse mods</button>
@@ -435,13 +436,8 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
       <div class="cfgedit" id="cedit"><div class="empty">Pick a config file.</div></div>
     </div>
     </div>
-    <div id="page-settings" hidden style="display:none; flex-direction:column; min-height:0; flex:1; overflow:auto">
-      <div class="top"><h2><button class="menu-btn" id="btn-menu3" aria-label="Profiles">☰</button>Settings</h2></div>
-      <div class="setbody" id="set-body"></div>
-    </div>
-    <div id="page-publish" hidden style="display:none; flex-direction:column; min-height:0; flex:1">
+    <div id="frame-pub" hidden style="display:none; flex-direction:column; min-height:0; flex:1; overflow:auto">
       <div class="top">
-        <h2><button class="menu-btn" id="btn-menu2" aria-label="Profiles">☰</button>Publish &amp; server</h2>
         <div class="sub" id="pub-status">Checking the server…</div>
         <div class="sub" id="pub-source"></div>
         <div class="actions" id="pub-switch"></div>
@@ -452,6 +448,11 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
         <pre class="publog" id="pub-log"></pre>
         <div class="logbtns"><button id="log-copy" title="Copy the output">⧉ Copy</button><button id="log-clear" title="Clear the output">Clear</button></div>
       </div>
+    </div>
+    </div>
+    <div id="page-settings" hidden style="display:none; flex-direction:column; min-height:0; flex:1; overflow:auto">
+      <div class="top"><h2><button class="menu-btn" id="btn-menu3" aria-label="Profiles">☰</button>Settings</h2></div>
+      <div class="setbody" id="set-body"></div>
     </div>
   </main>
 </div>
@@ -648,7 +649,7 @@ function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {
 async function showProfile() {
   const has = !!current;
   $("pactions").hidden = !has; $("filterbar").hidden = !has; $("tabs").hidden = !has;
-  if (!has) showTab("installed");
+  if (!has) { showTab("installed"); showFrame(false); }
   if (!has) { $("pname").textContent = "No profile selected"; $("psub").textContent = ""; $("pwarn").hidden = true;
     $("mods").replaceChildren(el("div", "empty", "Import a profile from Gale to get started.")); return; }
   const prev = detail && detail.name;
@@ -656,6 +657,7 @@ async function showProfile() {
   if (prev !== detail.name) { openIdent = null; cfgFile = null; }
   try { cfgFiles = (await api("GET", P(current) + "/configs")).files; } catch (e) { cfgFiles = []; }
   $("pubbadge").hidden = !isPublished({ name: current });
+  if (pubOpen && prev !== detail.name) loadPublish();  // Publish stays open when switching profile
   $("pname").textContent = detail.name;
   const bits = [detail.mods.length + " mods", detail.files + " files", fmtSize(detail.size)];
   if (detail.imported_from) bits.push("from " + detail.imported_from.replace(/^gale:/, "Gale: "));
@@ -845,12 +847,15 @@ $("btn-delete").onclick = () => confirmBox("Delete " + current + "?", "It's move
   async () => { await api("POST", P(current) + "/delete", {}); current = null; await refresh(); toast("Moved to the trash folder."); });
 $("btn-open").onclick = () => api("POST", P(current) + "/open", {}).catch(e => toast(e.message, "error"));
 $("btn-game").onclick = () => api("POST", "open-game", {}).catch(e => toast(e.message, "error"));
-async function launchFlow(checkPath, launchPath, name) {
+// ONE launch flow for both views. `profile` is set when Advanced launches a named profile; Simple omits it
+// (the server then uses the Settings target). Same prompts, same splash, same close-the-launcher rule.
+async function launchFlow(name, profile) {
+  const extra = profile ? { profile } : {};
   try {
     // if the game server looks offline, offer to wait for it
     let wait = false;
     let chk = null;
-    try { chk = await api("POST", checkPath, {}); } catch (e) { /* can't tell: just launch */ }
+    try { chk = await api("POST", "launcher/launch-check", extra); } catch (e) { /* can't tell: just launch */ }
     if (chk && chk.known && !chk.online) {
       const srv = chk.name ? chk.name.charAt(0).toUpperCase() + chk.name.slice(1) : "The server";
       const pick = await new Promise(resolve => {
@@ -866,11 +871,11 @@ async function launchFlow(checkPath, launchPath, name) {
       if (pick === "cancel") return;
       wait = pick === "wait";
     }
-    const r = await api("POST", launchPath, { wait });
-    launchOverlay(r.job, name, launchPath === "launcher/launch" && LOCAL && !!(lstate && lstate.close_on_launch));
+    const r = await api("POST", "launcher/launch", { wait, ...extra });
+    launchOverlay(r.job, name, LOCAL && !!(lstate && lstate.close_on_launch));
   } catch (e) { toast(e.message, "error"); }
 }
-$("btn-launch").onclick = () => { const n = current; return launchFlow(P(n) + "/launch-check", P(n) + "/launch", n); };
+$("btn-launch").onclick = () => { const n = current; return launchFlow(n, n); };
 
 // -- launch overlay: the same progress the launcher's splash shows ---------------------------
 let launchTimer = null;
@@ -1429,18 +1434,24 @@ let page = "profile", pubRunning = null;
 function showPage(which) {
   page = which;
   $("page-profile").style.display = which === "profile" ? "flex" : "none";
-  for (const name of ["publish", "settings"]) {
-    $("page-" + name).hidden = which !== name;
-    $("page-" + name).style.display = which === name ? "flex" : "none";
-    $("btn-" + name).classList.toggle("primary", which === name);
-  }
-  if (which === "publish") loadPublish();
+  $("page-settings").hidden = which !== "settings";
+  $("page-settings").style.display = which === "settings" ? "flex" : "none";
+  $("btn-settings").classList.toggle("primary", which === "settings");
   if (which === "settings") loadSettings();
 }
+// Publish & server takes the place of the mod frame (Installed / Browse / Configs) inside the profile page
+let pubOpen = false;
+function showFrame(pub) {
+  pubOpen = !!pub && !!current;
+  $("frame-mods").style.display = pubOpen ? "none" : "flex";
+  $("frame-pub").hidden = !pubOpen;
+  $("frame-pub").style.display = pubOpen ? "flex" : "none";
+  $("btn-pub").textContent = pubOpen ? "Mods" : "⇪ Publish & server";
+  if (pubOpen) loadPublish();
+}
+$("btn-pub").onclick = () => showFrame(!pubOpen);
 $("btn-settings").onclick = () => { $("side").classList.remove("open"); showPage(page === "settings" ? "profile" : "settings"); };
 $("btn-menu3").onclick = () => $("side").classList.toggle("open");
-$("btn-publish").onclick = () => { $("side").classList.remove("open"); showPage(page === "publish" ? "profile" : "publish"); };
-$("btn-menu2").onclick = () => $("side").classList.toggle("open");
 $("log-clear").onclick = () => { $("pub-log").textContent = ""; };
 $("log-copy").onclick = async () => {
   const text = $("pub-log").textContent;
@@ -1901,7 +1912,7 @@ function showServer(s) {
 }
 async function pollServer() { try { lstate = await api("GET", "launcher/state"); showServer(lstate.server); } catch (e) { /* offline is fine */ } }
 $("sv-check").onclick = simpleSync;
-$("sv-launch").onclick = () => launchFlow("launcher/launch-check", "launcher/launch", "Valheim");
+$("sv-launch").onclick = () => launchFlow("Valheim");
 $("sv-folder-ok").onclick = async () => {
   try { lstate = await api("POST", "launcher/game-dir", { path: $("sv-folder-in").value }); await simpleStart(); }
   catch (e) { toast(e.message, "error"); }
@@ -2018,6 +2029,8 @@ setInterval(() => {
     try { lstate = await api("GET", "launcher/state"); v = new URLSearchParams(location.search).get("view") || lstate.start_view; }
     catch (e) { v = "advanced"; }
   }
+  // Advanced opens on the profile chosen in Settings (a published pack keeps the last used one)
+  if (lstate && /^profile:/.test(lstate.simple_target || "")) current = lstate.simple_target.slice(8);
   if (v === "settings" && LOCAL) { showView("settings"); loadSettings($("simple-set-body")); }
   else showView(v === "simple" ? "simple" : "advanced");
 })();

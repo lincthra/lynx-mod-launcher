@@ -1036,7 +1036,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if len(p) == 2 and p[0] == "launcher":
             lc = app.launcher
-            handlers = {"sync": lambda: lc.sync(), "launch": lambda: lc.launch(body), "launch-check": lambda: lc.launch_check(),
+            handlers = {"sync": lambda: lc.sync(), "launch": lambda: lc.launch(body), "launch-check": lambda: lc.launch_check(body),
                         "game-dir": lambda: lc.set_game_dir(body), "settings": lambda: lc.save_settings(body),
                         "self-update": lambda: lc.update_action(body), "diagnostics": lambda: lc.diagnostics(),
                         "open-logs": lambda: lc.open_logs(), "exit": lambda: lc.exit_app(),

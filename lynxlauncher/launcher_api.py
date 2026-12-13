@@ -179,7 +179,10 @@ class LauncherService:
 
     # -- launch ---------------------------------------------------------------------------
 
-    def launch_check(self) -> dict:
+    def launch_check(self, body: dict | None = None) -> dict:
+        name = str((body or {}).get("profile") or "")
+        if name:  # Advanced view: a named profile, same prompt as the Simple view's
+            return self.app.launch_check(name)
         target = self._target()
         if target is None:
             return {"known": False}
@@ -202,6 +205,9 @@ class LauncherService:
         core = self.core
         if any(j.kind in ("sync", "update") for j in self.app.jobs.running()):
             raise ProfileError("Wait for the update to finish first.")
+        named = str((body or {}).get("profile") or "")  # Advanced view: launch this profile, same flow as Simple
+        if named:
+            return self.app.launch(named, body)
         prof = self.own_profile()
         if prof is not None:
             return self.app.launch(prof.name, body)

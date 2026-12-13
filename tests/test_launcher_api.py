@@ -402,3 +402,22 @@ def test_close_on_launch_setting_and_exit_endpoint(env):
     quits = []
     app.quit_fn = lambda: quits.append(1)
     assert post(base, "/api/launcher/exit")[1] == {"ok": True} and quits == [1]
+
+
+def test_launch_and_check_can_name_a_profile(env):
+    """Advanced view: the same launcher routes, told which manager profile to launch."""
+    base, app, core = env
+    prof = app.store.create("Mine")
+    (prof.path / "BepInEx" / "core").mkdir(parents=True)
+    (prof.path / "BepInEx" / "core" / "BepInEx.Preloader.dll").write_bytes(b"x")
+    (prof.path / "BepInEx" / "LogOutput.log").write_text(
+        "[Message:   BepInEx] Chainloader startup complete (1 loaded, 0 skipped, 0 failed)\n")
+    app.server_target_fn = lambda path: Target("127.0.0.1", 2457, "pridelands")
+    app.server_probe_fn = lambda t: Status(False)
+    assert post(base, "/api/launcher/launch-check", {"profile": "Mine"})[1] == {"known": True, "online": False, "name": "pridelands"}
+    launched = []
+    app.launch_fn = lambda path, status: (launched.append(path), [])[1]
+    job = wait_job(base, post(base, "/api/launcher/launch", {"profile": "Mine"})[1]["job"])
+    assert job["state"] == "done" and launched == [prof.path]
+    code, r = post(base, "/api/launcher/launch", {"profile": "Nope"})
+    assert code == 400
