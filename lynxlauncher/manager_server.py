@@ -561,13 +561,19 @@ class ManagerApp:
         return read(prof.path, rel)
 
     # publish / server
-    def publish_state(self, name: str | None = None) -> dict:
+    def publish_state(self, name: str | None = None, probe_status: bool = True) -> dict:
         from . import publishctl
 
-        st = publishctl.state(self.store.root) if name is None else publishctl.profile_state(self.store.get(name), self.store.root)
+        st = (publishctl.state(self.store.root, probe_status) if name is None
+              else publishctl.profile_state(self.store.get(name), self.store.root, probe_status))
         st["unlocked"] = self.unlocked or not st.get("pin_required")
         st["running"] = next((j.id for j in self.jobs.running() if j.kind == "publish"), None)
         return st
+
+    def publish_status(self, name: str) -> dict:
+        """Just the server status line for a profile's Publish page (the page polls it in the background)."""
+        st = self.publish_state(name)
+        return {"status": st.get("status"), "restart_waiting": st.get("restart_waiting", False)}
 
     def _need_unlock(self) -> None:
         from .restarter import pin_required
@@ -985,7 +991,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("QR text must be 1-300 characters.")
                 return (svg(text).encode(), "image/svg+xml")
             if len(p) == 3 and p[0] == "profiles" and p[2] == "publish":
-                return app.publish_state(p[1])
+                return app.publish_state(p[1], probe_status=(query.get("status") or ["1"])[0] != "0")
+            if len(p) == 3 and p[0] == "profiles" and p[2] == "publish-status":
+                return app.publish_status(p[1])
             if len(p) == 3 and p[0] == "profiles" and p[2] == "versions":
                 return app.versions(p[1], query)
             if len(p) == 3 and p[0] == "profiles" and p[2] == "configs":

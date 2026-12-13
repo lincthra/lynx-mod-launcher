@@ -1605,11 +1605,15 @@ function renderPubForm(st) {
   box.appendChild(btns);
 }
 async function loadPublish() {
-  $("pub-status").textContent = "Checking the server…";
+  const seq = ++pubSeq;  // a newer load (or another profile) makes this one stale
+  $("pub-status").classList.remove("srvline"); $("pub-status").textContent = "Loading…"; $("pub-source").textContent = "";
+  $("ptabs").hidden = true; $("ppane-run").style.display = "none"; $("ppane-set").style.display = "none";  // nothing from the last profile stays up
   const groups = $("pub-groups"); groups.replaceChildren(); $("pub-switch").replaceChildren(); $("pub-form").replaceChildren();
   if (!current) { $("pub-status").textContent = "Pick a profile first."; $("pub-source").textContent = ""; return; }
-  try { pubState = await api("GET", P(current) + "/publish"); } catch (e) { $("pub-status").textContent = e.message; return; }
-  const st = pubState;
+  let st;
+  try { st = await api("GET", P(current) + "/publish?status=0"); } catch (e) { $("pub-status").textContent = e.message; return; }
+  if (seq !== pubSeq) return;
+  pubState = st;
   $("pubbadge").hidden = !(st.mode === "profile" || st.mode === "legacy");
   if (st.import_available && st.mode !== "profile") {
     const b = el("button", st.mode === "legacy" ? "primary" : null, "Import settings from publish.toml");
@@ -1626,9 +1630,7 @@ async function loadPublish() {
   }
   if (st.error) { showPubTab("set", false); $("pub-status").textContent = st.error; renderPubForm(st); return; }
   showPubTab(st.mode === "profile" && pubTab === "set" ? "set" : "run", st.mode === "profile");
-  $("pub-status").replaceChildren(el("span", "dot " + (st.status ? (st.status.online ? "on" : "off") : "")),
-    document.createTextNode((st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "")));
-  $("pub-status").classList.add("srvline");
+  showPubStatus(st, "Checking the server…");
   $("pub-source").textContent = st.mode === "legacy"
     ? "Friends get " + st.name + " from " + current + " → " + st.dest + " (still using publish.toml: import it to keep the settings with this profile)"
     : "Friends get " + st.name + " from " + current + " → " + st.dest;
@@ -1646,6 +1648,25 @@ async function loadPublish() {
   }
   if (st.mode === "profile") renderPubForm(st);
   if (st.running && !pubRunning) followPub(st.running, "");
+  pubStatusLoop(seq);
+}
+let pubSeq = 0;
+function showPubStatus(st, none) {
+  $("pub-status").replaceChildren(el("span", "dot " + (st.status ? (st.status.online ? "on" : "off") : "")),
+    document.createTextNode((st.status ? st.status.text : none) + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "")));
+  $("pub-status").classList.add("srvline");
+}
+// the server status is asked in the background (a down server takes seconds to answer) and re-asked while the page is open
+async function pubStatusLoop(seq) {
+  while (seq === pubSeq && pubOpen && current) {
+    const name = current;
+    try {
+      const r = await api("GET", P(name) + "/publish-status");
+      if (seq !== pubSeq || !pubOpen || name !== current) return;
+      if (pubState) { pubState.status = r.status; pubState.restart_waiting = r.restart_waiting; showPubStatus(pubState, "Server status unknown"); }
+    } catch (e) { if (seq === pubSeq && pubState) showPubStatus({ status: null }, "Server status unknown"); }
+    await new Promise(r => setTimeout(r, 20000));
+  }
 }
 async function askRestart() {
   // the server's mods changed: say who's on, then No / When empty / Now

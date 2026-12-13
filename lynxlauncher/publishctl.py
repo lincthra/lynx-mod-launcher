@@ -36,7 +36,7 @@ def _same(a: Path, b: Path) -> bool:
         return False
 
 
-def profile_state(prof, profiles_root: Path) -> dict:
+def profile_state(prof, profiles_root: Path, probe_status: bool = True) -> dict:
     """The Publish page's state for one manager profile.
 
     mode "profile": it has its own publish settings (what Publish uses);
@@ -48,7 +48,7 @@ def profile_state(prof, profiles_root: Path) -> dict:
     from .restarter import current_job, pin_required
     from .serverstatus import probe, target_from_config
 
-    toml = state(profiles_root)
+    toml = state(profiles_root, probe_status)
     out = {"name": prof.name, "per_profile": False, "mode": "none", "config": toml.get("config", ""),
            "import_available": bool(toml.get("configured")), "settings": prof.publish or {},
            "has_pelican_key": secrets.has(prof.id, "pelican_key"),
@@ -69,13 +69,13 @@ def profile_state(prof, profiles_root: Path) -> dict:
                 "restart": cfg.server.restart is not None, "restart_waiting": bool(current_job()),
                 "import_available": False})
     target = target_from_config(cfg, prof.path)
-    if target:
+    if target and probe_status:
         st = probe(target, timeout=2.0)
         out["status"] = {"online": st.online, "players": st.players, "max": st.max_players, "text": st.text(cfg.name)}
     return out
 
 
-def state(profiles_root: Path) -> dict:
+def state(profiles_root: Path, probe_status: bool = True) -> dict:
     path = config_path()
     if not path.is_file():
         return {"configured": False, "config": str(path)}
@@ -107,7 +107,7 @@ def state(profiles_root: Path) -> dict:
     from .serverstatus import find_target, probe
 
     target = find_target(cfg.source, path)
-    if target:
+    if target and probe_status:
         st = probe(target, timeout=2.0)
         out["status"] = {"online": st.online, "players": st.players, "max": st.max_players,
                          "text": st.text(cfg.name)}

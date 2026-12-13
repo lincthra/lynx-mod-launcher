@@ -200,3 +200,25 @@ def test_panel_key_goes_to_the_secrets_file_not_the_profile(served, tmp_path):
     assert call(base, "POST", "/api/profiles/P/publish-secret", {"key": "../x", "value": "v"})[0] == 400
     call(base, "POST", "/api/profiles/P/publish-secret", {"key": "pelican_key", "value": ""})
     assert not secrets.has(app.store.get("P").id, "pelican_key")
+
+
+def test_publish_state_can_skip_the_slow_server_probe(served, tmp_path, monkeypatch):
+    """The page loads the state with status=0 and asks the status separately, so a down server doesn't hold the page."""
+    from lynxlauncher import serverstatus
+
+    base, app = served
+    app.store.create("P")
+    conf = tmp_path / "xdg/lynx-mod-launcher/publish.toml"
+    conf.parent.mkdir(parents=True)
+    conf.write_text(TOML.format(dest=(tmp_path / "web").as_posix()))
+    call(base, "POST", "/api/profiles/P/publish-import")
+    probes = []
+
+    def fake_probe(target, timeout=3.0):
+        probes.append(1)
+        return serverstatus.Status(True, 2, 10, "Test")
+    monkeypatch.setattr(serverstatus, "probe", fake_probe)
+    fast = json.loads(call(base, "GET", "/api/profiles/P/publish?status=0")[1])
+    assert fast["mode"] == "profile" and fast["status"] is None and not probes
+    slow = json.loads(call(base, "GET", "/api/profiles/P/publish-status")[1])
+    assert slow["status"]["online"] is True and slow["status"]["players"] == 2 and probes
