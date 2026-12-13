@@ -174,6 +174,9 @@ body.simple { background: var(--panel); }
 .sv .btns .grow { flex: 1; }
 .sv .srv { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 13px; min-height: 1.4em; }
 .sv .srv .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.srvline { display: flex; align-items: center; gap: 8px; }
+.srvline .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.srvline .dot.on { background: var(--green-hi); } .srvline .dot.off { background: var(--red); }
 .sv .srv .dot.on { background: var(--green-hi); } .sv .srv .dot.off { background: var(--red); }
 .sv .foot { display: flex; justify-content: space-between; margin-top: 12px; font-size: 12px; }
 .sv a { color: var(--muted); cursor: pointer; } .sv a:hover { color: var(--fg); }
@@ -670,7 +673,9 @@ async function showProfile() {
   if (prev !== detail.name) { openIdent = null; cfgFile = null; }
   try { cfgFiles = (await api("GET", P(current) + "/configs")).files; } catch (e) { cfgFiles = []; }
   $("pubbadge").hidden = !isPublished({ name: current });
-  if (pubOpen && prev !== detail.name) loadPublish();  // Publish stays open when switching profile
+  if (pubOpen && prev !== detail.name) loadPublish();
+  if (prev !== detail.name) { $("updbox").hidden = true; pollProfileServer(); }
+  if (!updChecked[detail.name] || Date.now() - updChecked[detail.name] > 600000) checkUpdates(true);  // not on every refresh  // Publish stays open when switching profile
   $("pname").textContent = detail.name;
   const bits = [detail.mods.length + " mods", detail.files + " files", fmtSize(detail.size)];
   if (detail.imported_from) bits.push("from " + detail.imported_from.replace(/^gale:/, "Gale: "));
@@ -862,13 +867,23 @@ $("btn-open").onclick = () => api("POST", P(current) + "/open", {}).catch(e => t
 $("btn-game").onclick = () => api("POST", "open-game", {}).catch(e => toast(e.message, "error"));
 // ONE launch flow for both views. `profile` is set when Advanced launches a named profile; Simple omits it
 // (the server then uses the Settings target). Same prompts, same splash, same close-the-launcher rule.
+// The server status the page already shows (the Simple view's dot, or the polled one for an Advanced profile),
+// so Launch doesn't wait for a fresh probe, which takes many seconds when the server is down.
+const srvCache = {};  // profile -> {known, online, name}
+function cachedServer(profile) { return profile ? srvCache[profile] : (lstate && lstate.server); }
+async function pollProfileServer() {
+  const name = current;
+  if (!name || view !== "advanced") return;
+  try { const r = await api("POST", "launcher/launch-check", { profile: name }); srvCache[name] = r; } catch (e) { /* unknown: Launch asks fresh */ }
+}
+setInterval(pollProfileServer, 20000);
 async function launchFlow(name, profile) {
   const extra = profile ? { profile } : {};
   try {
     // if the game server looks offline, offer to wait for it
     let wait = false;
-    let chk = null;
-    try { chk = await api("POST", "launcher/launch-check", extra); } catch (e) { /* can't tell: just launch */ }
+    let chk = cachedServer(profile) || null;
+    if (!chk || chk.known === undefined) try { chk = await api("POST", "launcher/launch-check", extra); } catch (e) { /* can't tell: just launch */ }
     if (chk && chk.known && !chk.online) {
       const srv = chk.name ? chk.name.charAt(0).toUpperCase() + chk.name.slice(1) : "The server";
       const pick = await new Promise(resolve => {
@@ -1057,12 +1072,18 @@ function showPlan(plan) {
   $("dlg-plan").showModal();
 }
 
-$("btn-updates").onclick = async () => {
-  const btn = $("btn-updates"); btn.disabled = true;
+// auto = the check that runs when a profile opens: quiet unless there are updates
+const updChecked = {};  // profile -> when the last automatic check ran
+async function checkUpdates(auto) {
+  const btn = $("btn-updates"), name = current;
+  if (!name) return;
+  if (auto) updChecked[name] = Date.now();
+  btn.disabled = true;
   try {
-    const r = await api("GET", P(current) + "/updates");
+    const r = await api("GET", P(name) + "/updates");
+    if (name !== current) return;  // the player moved to another profile meanwhile
     const box = $("upd-list"); box.replaceChildren();
-    if (!r.updates.length) { toast("Everything from Thunderstore and Hexium is up to date."); $("updbox").hidden = true; return; }
+    if (!r.updates.length) { if (!auto) toast("Everything from Thunderstore and Hexium is up to date."); $("updbox").hidden = true; return; }
     $("upd-title").textContent = r.updates.length + " update" + (r.updates.length === 1 ? "" : "s") + " available";
     for (const u of r.updates) {
       const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = true;
@@ -1071,9 +1092,10 @@ $("btn-updates").onclick = async () => {
       box.appendChild(lab);
     }
     $("updbox").hidden = false;
-  } catch (e) { toast(e.message, "error"); }
+  } catch (e) { if (!auto) toast(e.message, "error"); }
   finally { btn.disabled = false; }
-};
+}
+$("btn-updates").onclick = () => checkUpdates(false);
 $("upd-close").onclick = () => { $("updbox").hidden = true; };
 $("upd-go").onclick = () => {
   const mods = [...document.querySelectorAll("#upd-list input:checked")].map(c => ({ ident: c.dataset.ident, backend: c.dataset.backend }));
@@ -1593,7 +1615,9 @@ async function loadPublish() {
   }
   if (st.error) { showPubTab("set", false); $("pub-status").textContent = st.error; renderPubForm(st); return; }
   showPubTab(st.mode === "profile" && pubTab === "set" ? "set" : "run", st.mode === "profile");
-  $("pub-status").textContent = (st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "");
+  $("pub-status").replaceChildren(el("span", "dot " + (st.status ? (st.status.online ? "on" : "off") : "")),
+    document.createTextNode((st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "")));
+  $("pub-status").classList.add("srvline");
   $("pub-source").textContent = st.mode === "legacy"
     ? "Friends get " + st.name + " from " + current + " → " + st.dest + " (still using publish.toml: import it to keep the settings with this profile)"
     : "Friends get " + st.name + " from " + current + " → " + st.dest;
