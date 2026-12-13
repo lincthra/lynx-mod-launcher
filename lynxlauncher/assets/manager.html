@@ -442,12 +442,18 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
         <div class="sub" id="pub-source"></div>
         <div class="actions" id="pub-switch"></div>
       </div>
-      <div class="pubgroups" id="pub-groups"></div>
-      <div class="pubform" id="pub-form"></div>
-      <div class="logwrap">
-        <pre class="publog" id="pub-log"></pre>
-        <div class="logbtns"><button id="log-copy" title="Copy the output">⧉ Copy</button><button id="log-clear" title="Clear the output">Clear</button></div>
+      <div class="tabs" id="ptabs" hidden>
+        <button class="tab on" id="ptab-run">Actions</button>
+        <button class="tab" id="ptab-set">Settings</button>
       </div>
+      <div id="ppane-run" style="display:flex; flex-direction:column; min-height:0; flex:1">
+        <div class="pubgroups" id="pub-groups"></div>
+        <div class="logwrap">
+          <pre class="publog" id="pub-log"></pre>
+          <div class="logbtns"><button id="log-copy" title="Copy the output">⧉ Copy</button><button id="log-clear" title="Clear the output">Clear</button></div>
+        </div>
+      </div>
+      <div id="ppane-set" hidden style="display:none"><div class="pubform" id="pub-form"></div></div>
     </div>
     </div>
     <div id="page-settings" hidden style="display:none; flex-direction:column; min-height:0; flex:1; overflow:auto">
@@ -538,7 +544,7 @@ const TOKEN = "__LYNX_TOKEN__";
 const BEPINEX = "denikson-BepInExPack_Valheim";
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-let state = { profiles: [] }, current = null, detail = null, cfgFiles = [], cfgFile = null, pubState = null, legacyPub = null;
+let advStart = null, state = { profiles: [] }, current = null, detail = null, cfgFiles = [], cfgFile = null, pubState = null, legacyPub = null;
 // a profile publishes if it has its own settings, or (until imported) publish.toml still points at it
 const isPublished = p => !!((state.profiles.find(x => x.name === p.name) || p).publishes || (legacyPub && legacyPub.managed_profile === p.name));
 
@@ -612,6 +618,13 @@ async function refresh(select) {
   state = await api("GET", "state");
   const list = $("plist"); list.replaceChildren();
   if (select) current = select;
+  if (advStart) {  // first time Advanced opens: the profile chosen in Settings
+    const ps = state.profiles, pn = advStart.pack;
+    const pick = advStart.profile ? ps.find(p => p.name === advStart.profile)
+      : (ps.find(p => p.publishes && p.name === pn) || ps.find(p => p.name === pn) || ps.find(p => p.publishes));
+    if (pick) current = pick.name;
+    advStart = null;
+  }
   if (current && !state.profiles.some(p => p.name === current)) current = null;
   if (!current && state.profiles.length) current = localStorageGet("lynx.profile", state.profiles[0].name);
   if (current && !state.profiles.some(p => p.name === current)) current = state.profiles[0] ? state.profiles[0].name : null;
@@ -1440,7 +1453,18 @@ function showPage(which) {
   if (which === "settings") loadSettings();
 }
 // Publish & server takes the place of the mod frame (Installed / Browse / Configs) inside the profile page
-let pubOpen = false;
+let pubOpen = false, pubTab = "run";
+// Inside the publish frame: Actions (publish / server / restart buttons and the output) and Settings (the form).
+// A profile with no publish settings has no tabs, just the import button and the form.
+function showPubTab(which, tabs) {
+  pubTab = which;
+  $("ptab-run").classList.toggle("on", which === "run"); $("ptab-set").classList.toggle("on", which === "set");
+  $("ppane-run").hidden = which !== "run"; $("ppane-run").style.display = which === "run" ? "flex" : "none";
+  $("ppane-set").hidden = which !== "set"; $("ppane-set").style.display = which === "set" ? "block" : "none";
+  $("ptabs").hidden = !tabs;
+}
+$("ptab-run").onclick = () => showPubTab("run", true);
+$("ptab-set").onclick = () => showPubTab("set", true);
 function showFrame(pub) {
   pubOpen = !!pub && !!current;
   $("frame-mods").style.display = pubOpen ? "none" : "flex";
@@ -1561,12 +1585,14 @@ async function loadPublish() {
     $("pub-switch").appendChild(b);
   }
   if (st.mode === "none") {
+    showPubTab("set", false);
     $("pub-status").textContent = current + " doesn't publish anywhere yet.";
     $("pub-source").textContent = st.import_available ? "Import the settings from publish.toml, or fill in the form below." : "Fill in the form below to set where it publishes.";
     renderPubForm(st);
     return;
   }
-  if (st.error) { $("pub-status").textContent = st.error; renderPubForm(st); return; }
+  if (st.error) { showPubTab("set", false); $("pub-status").textContent = st.error; renderPubForm(st); return; }
+  showPubTab(st.mode === "profile" && pubTab === "set" ? "set" : "run", st.mode === "profile");
   $("pub-status").textContent = (st.status ? st.status.text : "Server status unknown") + (st.restart_waiting ? " · a restart is waiting for the server to empty" : "");
   $("pub-source").textContent = st.mode === "legacy"
     ? "Friends get " + st.name + " from " + current + " → " + st.dest + " (still using publish.toml: import it to keep the settings with this profile)"
@@ -2030,7 +2056,8 @@ setInterval(() => {
     catch (e) { v = "advanced"; }
   }
   // Advanced opens on the profile chosen in Settings (a published pack keeps the last used one)
-  if (lstate && /^profile:/.test(lstate.simple_target || "")) current = lstate.simple_target.slice(8);
+  if (lstate && /^profile:/.test(lstate.simple_target || "")) advStart = { profile: lstate.simple_target.slice(8) };
+  else if (lstate) advStart = { pack: ((lstate.packs || []).find(p => "pack:" + p.id === lstate.simple_target) || {}).name || "" };
   if (v === "settings" && LOCAL) { showView("settings"); loadSettings($("simple-set-body")); }
   else showView(v === "simple" ? "simple" : "advanced");
 })();
