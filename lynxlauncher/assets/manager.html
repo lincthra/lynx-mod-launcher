@@ -1797,6 +1797,10 @@ if (OWN_WINDOW) $("settings-back").hidden = true;  // the window's own close but
 $("btn-simple").onclick = () => { $("side").classList.remove("open"); showView("simple"); };
 $("sv-adv").onclick = () => showView("advanced");
 $("sv-gear").onclick = openSettings;
+// Advanced view is not ready for the public yet: hide its entry points in the Simple view.
+// Flip to true to bring the gear and the "Advanced view" link back. A phone (remote) page still opens Advanced.
+const SHOW_SIMPLE_ADVANCED_ENTRY = false;
+$("sv-gear").hidden = $("sv-adv").hidden = !SHOW_SIMPLE_ADVANCED_ENTRY;
 
 async function pollJob(id, onTick) {
   for (;;) {
