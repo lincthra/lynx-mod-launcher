@@ -67,6 +67,16 @@ never hardcode playthrough names; it must be reusable across playthroughs.
 - The Simple view's target setting is `simple_target` ("pack:<id>" / "profile:<name>"),
   built for several subscribed packs; only one pack (id "default") exists until stage 3.
 
+## Advanced/Simple shared behavior
+- ONE launch flow: the page's launchFlow(name, profile) serves both views (launcher/launch-check and
+  launcher/launch; Advanced adds {profile}). Change prompts/splash there, never per view. The offline prompt
+  uses the status the page already has (no fresh probe) and rechecks while open, launching once the server is up.
+- Settings "Loads" = a published pack (simple_target "") or one of his profiles. A pack target means Advanced
+  opens the profile that publishes that pack. Don't assume the pack name is a profile name.
+- Publish & server is per profile: a button in the profile action row swaps the mod frame for the publish frame
+  (Actions / Settings tabs; no tabs until the profile has its own publish settings). Server status is always
+  fetched in the background (publish?status=0 then publish-status), never blocking the page.
+
 ## Window and testing notes
 - The app window is a Chromium-family `--app` window; Michael's default browser is Vivaldi, which
   resizes app windows just after opening, ignores --class on Wayland (app_id is
