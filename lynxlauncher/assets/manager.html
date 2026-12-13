@@ -333,7 +333,7 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
 <body>
 <div id="simple" hidden>
   <div class="sv">
-    <button class="gear" id="sv-gear" title="Settings" aria-label="Settings">⚙</button>
+    <button class="gear" id="sv-gear" hidden title="Settings" aria-label="Settings">⚙</button>
     <div class="head"><img src="/assets/icons/lynx-64.png" alt=""><div><h1>Lynx Mod Launcher</h1><div class="ver" id="sv-ver"></div></div></div>
     <div id="sv-status">Starting…</div>
     <div class="bar spin" id="sv-bar"><i></i></div>
@@ -353,7 +353,7 @@ body.dragging::after { content: "Drop a mod zip to install it"; position: fixed;
       <button id="sv-logs">Open logs folder</button>
     </div>
     <div class="srv" id="sv-srv" hidden><span class="dot" id="sv-dot"></span><span id="sv-srvtext"></span></div>
-    <div class="foot"><span></span><a id="sv-adv">Advanced view ›</a></div>
+    <div class="foot"><span></span><a id="sv-adv" hidden>Advanced view ›</a></div>
   </div>
 </div>
 <div id="settings-view" hidden>
@@ -1797,10 +1797,9 @@ if (OWN_WINDOW) $("settings-back").hidden = true;  // the window's own close but
 $("btn-simple").onclick = () => { $("side").classList.remove("open"); showView("simple"); };
 $("sv-adv").onclick = () => showView("advanced");
 $("sv-gear").onclick = openSettings;
-// Advanced view is not ready for the public yet: hide its entry points in the Simple view.
-// Flip to true to bring the gear and the "Advanced view" link back. A phone (remote) page still opens Advanced.
-const SHOW_SIMPLE_ADVANCED_ENTRY = true;
-$("sv-gear").hidden = $("sv-adv").hidden = !SHOW_SIMPLE_ADVANCED_ENTRY;
+// Advanced view is not ready for the public yet: its entry points (the gear and the "Advanced view" link) show
+// only on the test channel. They start hidden in the markup; simpleInit() reveals them. A phone page still opens Advanced.
+function showAdvancedEntryPoints() { $("sv-gear").hidden = $("sv-adv").hidden = lstate.update_channel !== "test"; }
 
 async function pollJob(id, onTick) {
   for (;;) {
@@ -1825,6 +1824,11 @@ async function simpleInit() {
   $("sv-ver").textContent = "v" + (lstate ? lstate.version : "");
   try { lstate = await api("GET", "launcher/state"); } catch (e) { svSet("Couldn't reach the app.", e.message, 0); return; }
   $("sv-ver").textContent = "v" + lstate.version + (lstate.update_channel === "test" && lstate.update_channel_available ? " · test channel" : "");
+  showAdvancedEntryPoints();
+  // The app can have been running for hours (windows attach to it), so look for a newer release every time a window opens.
+  if (["uptodate", "failed", ""].includes(lstate.update.state)) {
+    try { lstate = await api("POST", "launcher/self-update", { action: "check" }); } catch (e) { /* not self-updating: carry on */ }
+  }
   showServer(lstate.server);
   if (!serverTimer) serverTimer = setInterval(pollServer, 20000);
   if (["checking", "downloading", "available", "ready"].includes(lstate.update.state)) { await waitForSelfUpdate(); return; }
