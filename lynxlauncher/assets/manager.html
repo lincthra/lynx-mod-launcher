@@ -1799,7 +1799,7 @@ $("sv-adv").onclick = () => showView("advanced");
 $("sv-gear").onclick = openSettings;
 // Advanced view is not ready for the public yet: hide its entry points in the Simple view.
 // Flip to true to bring the gear and the "Advanced view" link back. A phone (remote) page still opens Advanced.
-const SHOW_SIMPLE_ADVANCED_ENTRY = false;
+const SHOW_SIMPLE_ADVANCED_ENTRY = true;
 $("sv-gear").hidden = $("sv-adv").hidden = !SHOW_SIMPLE_ADVANCED_ENTRY;
 
 async function pollJob(id, onTick) {
