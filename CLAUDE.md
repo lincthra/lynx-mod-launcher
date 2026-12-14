@@ -73,6 +73,7 @@ never hardcode playthrough names; it must be reusable across playthroughs.
   uses the status the page already has (no fresh probe) and rechecks while open, launching once the server is up.
 - Settings "Loads" = a published pack (simple_target "") or one of his profiles. A pack target means Advanced
   opens the profile that publishes that pack. Don't assume the pack name is a profile name.
+- A profile only checks a server it owns: its own publish settings, its .lynx/server.json, or (legacy) the profile publish.toml points at. Never fall back to the global publish.toml for other profiles (ManagerApp._server_target).
 - Publish & server is per profile: a button in the profile action row swaps the mod frame for the publish frame
   (Actions / Settings tabs; no tabs until the profile has its own publish settings). Server status is always
   fetched in the background (publish?status=0 then publish-status), never blocking the page.
