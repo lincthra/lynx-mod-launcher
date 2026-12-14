@@ -327,7 +327,19 @@ class ManagerApp:
                     return t
             except PublishError:
                 pass
-        return serverstatus.find_target(prof.path, publishctl.config_path())
+        # Only the profile publish.toml still points at (legacy mode) may use its server; any other
+        # profile asks just its own .lynx/server.json (a subscribed pack), never another profile's server.
+        cfg_path = None
+        if prof.publish is None:
+            try:
+                from .publisher import load_config
+
+                cfg = load_config(publishctl.config_path())
+                if publishctl._same(cfg.source, prof.path):
+                    cfg_path = publishctl.config_path()
+            except Exception:  # noqa: BLE001 - no usable publish.toml: nothing is legacy
+                pass
+        return serverstatus.find_target(prof.path, cfg_path)
 
     def _probe(self, target):
         if self.server_probe_fn:

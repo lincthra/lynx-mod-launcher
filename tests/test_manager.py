@@ -529,3 +529,19 @@ def test_publish_state_names_gale_source(tmp_path, monkeypatch):
     (tmp_path / "profiles/Launchtester").mkdir(parents=True)
     st = publishctl.state(tmp_path / "profiles")
     assert st["gale_source"] == "AtlanticaPoV" and st["managed_profile"] is None
+
+
+def test_unpublished_profile_never_checks_another_profiles_server(tmp_path, monkeypatch):
+    from lynxlauncher import publishctl
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    store = ProfileStore(tmp_path / "profiles")
+    app = ManagerApp(store, token="t")
+    pub, local = store.create("Pub"), store.create("Local")
+    conf = publishctl.config_path()
+    conf.parent.mkdir(parents=True)
+    conf.write_text(f'source = "{pub.path.as_posix()}"\ndest = "{(tmp_path / "d").as_posix()}"\n'
+                    '[server]\ndest = "x"\n[server.restart]\npanel = "https://p"\nserver_id = "s"\n'
+                    'query = "10.0.0.9:2457"\n')
+    assert app._server_target(pub) is not None  # legacy: publish.toml still points at it
+    assert app._server_target(local) is None  # a local profile must not borrow it
