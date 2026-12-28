@@ -1534,9 +1534,9 @@ const PUB_FIELDS = [
   ["Game server mods", [
     ["server.enabled", "Update the game server when publishing", "bool"],
     ["server.dest", "Where the server's files are", "text", "user@host:/path or a local folder"],
-    ["server.paths", "Folders to sync", "lines", "Default: BepInEx/plugins"],
+    ["server.paths", "Folders to sync", "lines", "Default: BepInEx/plugins and BepInEx/patchers"],
     ["server.exclude", "Client-only mods to keep off the server", "lines"],
-    ["server.existing_only", "Only update mods the server already has", "bool", true],
+    ["server.existing_only", "Only update mods the server already has (plus their prerequisites)", "bool", true],
     ["server.delete", "Also delete files the profile no longer has", "bool"],
     ["server.rsync_args", "Extra rsync arguments", "lines", "e.g. --rsync-path=sudo rsync"]]],
   ["Restart (Pelican panel)", [

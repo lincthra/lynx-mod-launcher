@@ -54,6 +54,10 @@ SECRET_PATTERNS = ["*password*", "*passwd*", "*secret*", "*token*", "*credential
 # (BepInEx/config, the profile root), which is where mods write passwords.
 SECRET_SKIP = ["BepInEx/plugins/", "BepInEx/patchers/", "BepInEx/core/"]
 
+DEFAULT_SERVER_PATHS = ["BepInEx/plugins", "BepInEx/patchers"]
+# Folders whose top-level entries are mods: one mod can have a folder in each.
+MOD_PATHS = ("BepInEx/plugins", "BepInEx/patchers")
+
 GALE_PROFILES = Path("~/.local/share/com.kesomannen.gale/valheim/profiles")
 
 Out = Callable[[str], None]
@@ -100,13 +104,14 @@ class PublishLog:
 class ServerConfig:
     enabled: bool = False
     dest: str = ""
-    paths: list[str] = field(default_factory=lambda: ["BepInEx/plugins"])
+    paths: list[str] = field(default_factory=lambda: list(DEFAULT_SERVER_PATHS))
     exclude: list[str] = field(default_factory=list)
     delete: bool = False
     rsync_args: list[str] = field(default_factory=list)
     # Only update mod folders the server already has; never add new ones. Client-only
     # mods stay off the server without having to list them. Add a new server mod once by
     # hand (or with existing_only = false for one run) and it's kept in sync after that.
+    # The exception: prerequisites of mods the server has are added (see _prerequisites).
     existing_only: bool = True
     restart: "RestartConfig | None" = None  # [server.restart]: restart once nobody's on
 
@@ -203,7 +208,7 @@ def config_from_data(data: dict, source: Path, default_name: str) -> PublishConf
     server = ServerConfig(
         enabled=bool(srv.get("enabled", False)),
         dest=str(srv.get("dest", "")),
-        paths=_str_list(srv, "paths") if "paths" in srv else ["BepInEx/plugins"],
+        paths=_str_list(srv, "paths") if "paths" in srv else list(DEFAULT_SERVER_PATHS),
         exclude=_str_list(srv, "exclude"),
         delete=bool(srv.get("delete", False)),
         existing_only=bool(srv.get("existing_only", True)),
@@ -598,17 +603,66 @@ def parse_rsync_list(output: str) -> set[str]:
     return names
 
 
-def server_entries(dest: str, sub: str, rsync_args: list[str]) -> set[str]:
-    """Top-level names currently in <dest>/<sub> on the server (empty if the folder is missing)."""
+def server_entries(dest: str, sub: str, rsync_args: list[str], recursive: bool = False) -> set[str]:
+    """Names currently in <dest>/<sub> on the server (empty if the folder is missing):
+    the top level, or with `recursive` every path below it."""
     if is_remote(dest):
         args = [a for a in rsync_args if not a.startswith("--chown")]
-        proc = subprocess.run(["rsync", "--list-only", *args, dest.rstrip("/") + f"/{sub}/"],
+        depth = ["-r"] if recursive else []
+        proc = subprocess.run(["rsync", "--list-only", *depth, *args, dest.rstrip("/") + f"/{sub}/"],
                               capture_output=True, text=True)
         if proc.returncode not in (0, 23):  # 23: folder doesn't exist yet
             raise PublishError(f"couldn't list {dest}/{sub}: {proc.stderr.strip()}")
         return parse_rsync_list(proc.stdout)
     root = Path(dest).expanduser().joinpath(*sub.split("/"))
-    return {p.name for p in root.iterdir()} if root.is_dir() else set()
+    if not root.is_dir():
+        return set()
+    return {p.relative_to(root).as_posix() for p in (root.rglob("*") if recursive else root.iterdir())}
+
+
+def _dependencies(source: Path, mod: str) -> list[str]:
+    """Folder names ("Owner-Name") the mod's manifest.json says it needs."""
+    try:
+        data = json.loads((source / "BepInEx" / "plugins" / mod / "manifest.json").read_text(encoding="utf-8-sig"))
+        deps = data.get("dependencies") or []
+        return [d.rsplit("-", 1)[0] for d in deps if isinstance(d, str) and "-" in d]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []  # no manifest, or not a mod folder
+
+
+def _prerequisites(cfg: PublishConfig, files: dict[str, dict[str, Path]], listing: dict[str, set[str]],
+                   installed: set[str], out: Out) -> set[str]:
+    """Mods the server doesn't have yet that the ones it has need, directly or through
+    another prerequisite. `files`: what would be synced, per server path."""
+    ours = {rel.split("/", 1)[0].lower(): rel.split("/", 1)[0]
+            for sub, f in files.items() if sub in MOD_PATHS for rel in f}
+    server_dlls = {path.rsplit("/", 1)[-1].lower()
+                   for paths in listing.values() for path in paths if path.lower().endswith(".dll")}
+    seen = {name.lower() for name in installed}
+    todo = sorted(installed)
+    added: set[str] = set()
+    while todo:
+        mod = todo.pop(0)
+        for dep in _dependencies(cfg.source, mod):
+            low = dep.lower()
+            if low in seen or "bepinexpack" in low:  # the loader isn't a plugin folder
+                continue
+            seen.add(low)
+            name = ours.get(low)
+            if name is None:
+                out(f"  WARNING: {mod} needs {dep}, which isn't on the server and can't be added "
+                    "(not in the profile, disabled or excluded)")
+                continue
+            dlls = {rel.rsplit("/", 1)[-1].lower() for f in files.values() for rel in f
+                    if rel.split("/", 1)[0] == name and rel.lower().endswith(".dll")}
+            if dlls and dlls <= server_dlls:  # hand-installed elsewhere: a second copy breaks loading
+                out(f"  note: not adding {name} (needed by {mod}): the server already has "
+                    f"{', '.join(sorted(dlls))} under another folder")
+            else:
+                out(f"  adding {name} (needed by {mod})")
+                added.add(name)
+            todo.append(name)
+    return added
 
 
 def push_to_server(cfg: PublishConfig, dry_run: bool, out: Out) -> int:
@@ -619,22 +673,37 @@ def push_to_server(cfg: PublishConfig, dry_run: bool, out: Out) -> int:
         raise PublishError("[server] dest is not set")
     exclude = PathMatcher(DEFAULT_EXCLUDE + cfg.exclude + srv.exclude)
     out(f"Server sync → {srv.dest}" + (" (dry run)" if dry_run else ""))
+    found: dict[str, dict[str, Path]] = {}
     for sub in srv.paths:
         try:
             validate_rel_path(sub)
         except UnsafePathError as e:
             raise PublishError(f"server path {sub!r}: {e}") from e
         src_root = cfg.source.joinpath(*sub.split("/"))
-        files = {rel: full for rel, full in iter_files(src_root) if not exclude.matches(f"{sub}/{rel}")}
+        found[sub] = {rel: full for rel, full in iter_files(src_root) if not exclude.matches(f"{sub}/{rel}")}
+    listing: dict[str, set[str]] = {}  # every path on the server, per mod folder we sync
+    on_server: dict[str, set[str]] = {}  # top-level names, per synced path
+    wanted: set[str] = set()  # mod folders that belong on the server
+    if srv.existing_only:
+        for sub in srv.paths:
+            if sub in MOD_PATHS:
+                listing[sub] = server_entries(srv.dest, sub, srv.rsync_args, recursive=True)
+                on_server[sub] = {path.split("/", 1)[0] for path in listing[sub]}
+            else:
+                on_server[sub] = server_entries(srv.dest, sub, srv.rsync_args)
+        wanted = {name for sub in listing for name in on_server[sub]}
+        wanted |= _prerequisites(cfg, found, listing, wanted, out)
+    for sub in srv.paths:
+        files = found[sub]
         protect: set[str] = set()
         if srv.existing_only:
-            on_server = server_entries(srv.dest, sub, srv.rsync_args)
+            keep = wanted if sub in MOD_PATHS else on_server[sub]
             ours = {rel.split("/", 1)[0] for rel in files}
-            skipped = sorted(ours - on_server)
+            skipped = sorted(ours - keep)
             if skipped:
                 out(f"  {sub}: skipping {len(skipped)} not on the server (existing_only): {', '.join(skipped)}")
-            files = {rel: full for rel, full in files.items() if rel.split("/", 1)[0] in on_server}
-            protect = on_server - ours  # server-only mods: never touched, even with delete = true
+            files = {rel: full for rel, full in files.items() if rel.split("/", 1)[0] in keep}
+            protect = on_server[sub] - ours  # server-only mods: never touched, even with delete = true
         if is_remote(srv.dest):
             with tempfile.TemporaryDirectory(prefix="lynx-srv-") as td:
                 stage = Path(td)

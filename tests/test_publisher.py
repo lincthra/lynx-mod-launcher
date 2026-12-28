@@ -74,7 +74,7 @@ def test_load_config(tmp_path):
     p.write_text('source = "~/gale/P"\ndest = "me@host:/srv/x"\nkeep = ["a.cfg"]\n[server]\nenabled = true\ndest = "/v"\n')
     cfg = load_config(p)
     assert cfg.source.name == "P" and "~" not in str(cfg.source)
-    assert cfg.keep == ["a.cfg"] and cfg.server.enabled and cfg.server.paths == ["BepInEx/plugins"]
+    assert cfg.keep == ["a.cfg"] and cfg.server.enabled and cfg.server.paths == ["BepInEx/plugins", "BepInEx/patchers"]
     p.write_text('dest = "x"\n')
     with pytest.raises(PublishError, match="source"):
         load_config(p)
@@ -100,6 +100,62 @@ def test_server_existing_only_never_adds_client_mods(gale_profile, web_root, tmp
     cfg.server.existing_only = False
     publish(cfg, **quiet)
     assert (srv / "BepInEx/plugins/ModB.dll").exists()
+
+
+def _mod(root, name, *deps, patcher=False):
+    write(root, f"BepInEx/plugins/{name}/manifest.json",
+          json.dumps({"dependencies": [f"{d}-1.0.0" for d in deps]}).encode("utf-8-sig"))
+    write(root, f"BepInEx/plugins/{name}/{name}.dll", name.encode())
+    if patcher:
+        write(root, f"BepInEx/patchers/{name}/{name}.Preloader.dll", b"pre")
+
+
+def test_server_adds_prerequisites_of_installed_mods(tmp_path, web_root):
+    profile, srv = tmp_path / "profile", tmp_path / "srv"
+    _mod(profile, "A-Content", "B-Library", "x-BepInExPack_Valheim", "C-Excluded", "D-Gone")
+    _mod(profile, "B-Library", "E-Deeper", patcher=True)
+    _mod(profile, "C-Excluded")
+    _mod(profile, "E-Deeper")
+    _mod(profile, "F-ClientOnly", "G-ClientLib")
+    _mod(profile, "G-ClientLib")
+    write(srv, "BepInEx/plugins/A-Content/A-Content.dll", b"old")
+    cfg = PublishConfig(source=profile, dest=str(web_root), server=ServerConfig(
+        enabled=True, dest=str(srv), exclude=["BepInEx/plugins/C-Excluded/"]))
+    said = []
+    publish(cfg, dry_run=True, out=said.append)
+    assert not (srv / "BepInEx/plugins/B-Library").exists()
+    assert "  adding B-Library (needed by A-Content)" in said
+    said.clear()
+    publish(cfg, out=said.append)
+    assert (srv / "BepInEx/plugins/B-Library/B-Library.dll").exists()
+    assert (srv / "BepInEx/patchers/B-Library/B-Library.Preloader.dll").exists()
+    assert (srv / "BepInEx/plugins/E-Deeper/E-Deeper.dll").exists()  # prerequisite of a prerequisite
+    for name in ("C-Excluded", "F-ClientOnly", "G-ClientLib"):
+        assert not (srv / "BepInEx/plugins" / name).exists()
+    warnings = [s for s in said if "WARNING" in s]
+    assert len(warnings) == 2 and "C-Excluded" in warnings[0] and "D-Gone" in warnings[1]
+
+
+def test_server_never_adds_a_second_copy_of_a_prerequisite(tmp_path, web_root):
+    profile, srv = tmp_path / "profile", tmp_path / "srv"
+    _mod(profile, "A-Content", "B-Library")
+    _mod(profile, "B-Library")
+    write(srv, "BepInEx/plugins/A-Content/A-Content.dll", b"old")
+    write(srv, "BepInEx/plugins/by-hand/B-Library.dll", b"hand copy")
+    cfg = PublishConfig(source=profile, dest=str(web_root), server=ServerConfig(enabled=True, dest=str(srv)))
+    said = []
+    publish(cfg, out=said.append)
+    assert not (srv / "BepInEx/plugins/B-Library").exists()
+    assert any("not adding B-Library" in s for s in said)
+
+
+def test_server_adds_missing_patcher_folder_of_installed_mod(tmp_path, web_root):
+    profile, srv = tmp_path / "profile", tmp_path / "srv"
+    _mod(profile, "A-Fixes", patcher=True)
+    write(srv, "BepInEx/plugins/A-Fixes/A-Fixes.dll", b"old")
+    cfg = PublishConfig(source=profile, dest=str(web_root), server=ServerConfig(enabled=True, dest=str(srv)))
+    publish(cfg, **quiet)
+    assert (srv / "BepInEx/patchers/A-Fixes/A-Fixes.Preloader.dll").exists()
 
 
 def test_parse_rsync_list():

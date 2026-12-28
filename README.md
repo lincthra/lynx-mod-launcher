@@ -24,7 +24,7 @@ Simple view's **Advanced view ›** link switch for the current session.
 ```
  Gale profile (any name)  ──lynx-publish──►  GitHub Releases (public repo)   ──►  LynxModLauncher (friends)
   real DLLs + configs                         manifest  +  every file by hash        own mod folder → doorstop → Valheim
-                          └─(optional) --server──►  Pelican Valheim server  BepInEx/plugins
+                          └─(optional) --server──►  Pelican Valheim server  BepInEx/plugins + patchers
 ```
 
 The publisher uploads the actual files from your Gale profile folder: every DLL, asset
@@ -133,7 +133,7 @@ mkdir -p ~/.config/lynx-mod-launcher && cp publish.example.toml ~/.config/lynx-m
 lynx-publish --dry-run --list          # what would ship
 lynx-publish                           # publish the profile named in the settings
 lynx-publish --profile NextPlaythrough # publish a different Gale profile
-lynx-publish --server                  # also mirror BepInEx/plugins to the Pelican server
+lynx-publish --server                  # also mirror plugins and patchers to the Pelican server
 lynx-publish --prune                   # also delete files no longer used
 lynx-publish --server-only             # only update the Pelican server
 lynx-publish --confirm                 # dry run first, then ask "Go ahead?"
@@ -149,6 +149,14 @@ the buttons. Click it for the list. Friends never see this. `lynx-publish --chec
 the same list, and a normal publish mentions any updates at the end. Nothing is installed: update
 in Gale, then publish. Versions come from Gale's `data.sqlite3` (each mod's own site; zip imports
 are checked on both), falling back to `BepInEx/plugins/*/manifest.json`.
+
+### Server updates and prerequisites
+
+A server update only touches mods the server already has, so client-only mods stay off it.
+The exception is a prerequisite: if a mod on the server lists another mod in its
+`manifest.json` that the server lacks (an update added a new library, say), that one is added
+too, and the output says so (`adding Owner-Name (needed by ...)`). Anything in the server's
+exclude list is never added. A mod's `plugins` and `patchers` folders are treated as one mod.
 
 ### Restarting the server once nobody's on
 

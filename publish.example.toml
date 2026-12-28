@@ -51,9 +51,9 @@ rsync_args = []
 enabled = false
 # Pelican keeps each server's files in /var/lib/pelican/volumes/<server-uuid> on the Wings host.
 dest = "root@10.0.0.99:/var/lib/pelican/volumes/SERVER-UUID"
-paths = ["BepInEx/plugins"]         # add "BepInEx/config" to sync configs as well
+paths = ["BepInEx/plugins", "BepInEx/patchers"]   # add "BepInEx/config" to sync configs as well
 exclude = []                        # client-only mods to keep off the server, e.g. ["BepInEx/plugins/seneaL-SeneaL_UI/"]
-existing_only = true                # only update mod folders the server already has; client-only mods never get added
+existing_only = true                # only update mods the server already has, plus anything they list as a prerequisite
 delete = false                      # true = also remove files inside those folders that the profile no longer has
 rsync_args = []                     # e.g. ["--chown=pelican:pelican"]
 
