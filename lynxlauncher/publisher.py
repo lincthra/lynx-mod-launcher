@@ -630,14 +630,18 @@ def _dependencies(source: Path, mod: str) -> list[str]:
         return []  # no manifest, or not a mod folder
 
 
+def _server_dlls(listing: dict[str, set[str]]) -> set[str]:
+    return {path.rsplit("/", 1)[-1].lower()
+            for paths in listing.values() for path in paths if path.lower().endswith(".dll")}
+
+
 def _prerequisites(cfg: PublishConfig, files: dict[str, dict[str, Path]], listing: dict[str, set[str]],
                    installed: set[str], out: Out) -> set[str]:
     """Mods the server doesn't have yet that the ones it has need, directly or through
     another prerequisite. `files`: what would be synced, per server path."""
     ours = {rel.split("/", 1)[0].lower(): rel.split("/", 1)[0]
             for sub, f in files.items() if sub in MOD_PATHS for rel in f}
-    server_dlls = {path.rsplit("/", 1)[-1].lower()
-                   for paths in listing.values() for path in paths if path.lower().endswith(".dll")}
+    server_dlls = _server_dlls(listing)
     seen = {name.lower() for name in installed}
     todo = sorted(installed)
     added: set[str] = set()
@@ -697,7 +701,18 @@ def push_to_server(cfg: PublishConfig, dry_run: bool, out: Out) -> int:
         files = found[sub]
         protect: set[str] = set()
         if srv.existing_only:
-            keep = wanted if sub in MOD_PATHS else on_server[sub]
+            keep = set(wanted if sub in MOD_PATHS else on_server[sub])
+            if sub in MOD_PATHS:
+                # A folder new to this path whose DLLs are on the server already was put there
+                # by hand (say, loose in patchers/). A second copy would load twice.
+                have = _server_dlls(listing)
+                for name in sorted(keep - on_server[sub]):
+                    dlls = {rel.rsplit("/", 1)[-1].lower() for rel in files
+                            if rel.split("/", 1)[0] == name and rel.lower().endswith(".dll")}
+                    if dlls and dlls <= have:
+                        keep.discard(name)
+                        out(f"  note: not adding {sub}/{name}: the server already has "
+                            f"{', '.join(sorted(dlls))} elsewhere; remove that copy to have it synced")
             ours = {rel.split("/", 1)[0] for rel in files}
             skipped = sorted(ours - keep)
             if skipped:

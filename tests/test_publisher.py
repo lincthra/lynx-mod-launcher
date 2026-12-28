@@ -158,6 +158,18 @@ def test_server_adds_missing_patcher_folder_of_installed_mod(tmp_path, web_root)
     assert (srv / "BepInEx/patchers/A-Fixes/A-Fixes.Preloader.dll").exists()
 
 
+def test_server_leaves_a_hand_placed_patcher_alone(tmp_path, web_root):
+    profile, srv = tmp_path / "profile", tmp_path / "srv"
+    _mod(profile, "A-Fixes", patcher=True)
+    write(srv, "BepInEx/plugins/A-Fixes/A-Fixes.dll", b"old")
+    write(srv, "BepInEx/patchers/A-Fixes.Preloader.dll", b"loose")
+    cfg = PublishConfig(source=profile, dest=str(web_root), server=ServerConfig(enabled=True, dest=str(srv)))
+    said = []
+    publish(cfg, out=said.append)
+    assert not (srv / "BepInEx/patchers/A-Fixes").exists()
+    assert any("not adding BepInEx/patchers/A-Fixes" in s for s in said)
+
+
 def test_parse_rsync_list():
     from lynxlauncher.publisher import parse_rsync_list
     out = ("drwxr-xr-x          4,096 2026/10/17 18:59:00 .\n"

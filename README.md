@@ -157,6 +157,7 @@ The exception is a prerequisite: if a mod on the server lists another mod in its
 `manifest.json` that the server lacks (an update added a new library, say), that one is added
 too, and the output says so (`adding Owner-Name (needed by ...)`). Anything in the server's
 exclude list is never added. A mod's `plugins` and `patchers` folders are treated as one mod.
+Nothing is added if the server already has the same DLLs elsewhere (a copy placed by hand).
 
 ### Restarting the server once nobody's on
 
